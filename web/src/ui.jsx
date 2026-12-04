@@ -1,0 +1,83 @@
+import React, { useEffect, useRef, useState } from 'react';
+export const money = n => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(n);
+export const date = n => new Date(n).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+export const statuses = { pending: 'Chờ xác nhận', confirmed: 'Đã xác nhận', completed: 'Hoàn thành', cancelled: 'Đã hủy' };
+export { go } from './router.js';
+export async function api(path, method = 'GET', body) {
+  let res;
+  try { res = await fetch('/api' + path, { method, credentials: 'same-origin', headers: body ?
+      { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal
+        .timeout(20000) }); } catch { throw Error('Không thể kết nối với máy chủ. Vui lòng thử lại.'); }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || data === null) throw Error(data?.error || 'Máy chủ chưa sẵn sàng.');
+  return data;
+}
+export function useLoad(path, revision = 0) {
+  const [state, set] = useState({}), [attempt, setAttempt] = useState(0);
+  const key = JSON.stringify([path, revision, attempt]);
+  useEffect(() => {
+    let active = true;
+    api(path).then(data => { if (active) set({ key, data }); }, error => { if (active) set({ key, error: error.message }); });
+    return () => { active = false; };
+  }, [key]);
+  return { ...(state.key === key ? state : {}), retry: () => setAttempt(n => n + 1) };
+}
+export function Result({ state, children, empty = 'Chưa có dữ liệu.' }) {
+  if (state.error) return <div className="notice" role="alert">
+      {state.error}
+      <button onClick={state.retry}>Thử lại</button>
+    </div>;
+  if (state.data === undefined) return <p role="status">Đang tải…</p>;
+  if (empty !== null && Array.isArray(state.data) && !state.data.length) return <p className="notice">{empty}</p>;
+  return children(state.data);
+}
+export function useAction() {
+  const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
+  async function run(fn) { if (busy) return;
+    setBusy(true);
+    setMessage(''); try { setMessage(await fn() || ''); } catch (e) { setMessage(e.message); } finally { setBusy(false); } }
+  return { busy, message, run };
+}
+export function Field({ label, ...props }) { return <label>
+    {label}
+    <input {...props}/>
+  </label>; }
+
+export function Cover({ book }) {
+  if (book.coverUrl) return <img className="cover printed-cover" src={book.coverUrl} alt=""/>;
+  const artwork = { 'van-hoc':'literature', 'cong-nghe':'economics', 'lich-su':'history',
+    'tu-nhien':'mind', 'doi-song':'arts', 'thieu-nhi':'children' };
+  return <div className={'cover tone-'+book.categoryId} aria-hidden="true">
+    <span>{book.author}</span><strong>{book.name}</strong>
+    <img className="jacket-art" src={'/art/'+(artwork[book.categoryId] || 'literature')+'.png'} alt="" loading="lazy"/>
+    <small>{book.category?.name || 'An Nam Sách'}</small>
+  </div>;
+}
+export function Book({ book, onClick, rank }) {
+  const discounted = book.listPrice > book.price;
+  return <a className="book-card" href={'/sach/'+encodeURIComponent(book.id)} onClick={onClick}
+    onAuxClick={event => { if (event.button === 1) onClick?.(event); }}>
+    <div className="book-display"><Cover book={book}/>{rank && <span className="rank">{String(rank).padStart(2,'0')}</span>}</div>
+    <small className="category-label">{book.category?.name || book.categoryId}</small>
+    <strong className="book-title">{book.name}</strong><span className="meta">{book.author}</span>
+    <span className="price-line"><b className="book-price">{money(book.price)}</b>{discounted && <>
+      <del>{money(book.listPrice)}</del><small>−{Math.round(100*(1-book.price/book.listPrice))}%</small></>}</span>
+    {book.reason && <small className="reason">{book.reason}</small>}
+  </a>;
+}
+export function QuickView({ book, close }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return <dialog ref={ref} className="quick-view" aria-labelledby="quick-title" onCancel={close}
+    onClick={e=>{if(e.target===ref.current) {
+      const r=ref.current.getBoundingClientRect();
+      if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) close();
+    }}}>
+    <div className="quick-heading"><h2 id="quick-title">Sách dành cho bạn</h2><button aria-label="Đóng" onClick={close}>×</button></div>
+    <Book book={book} onClick={close}/><button className="text-button" onClick={close}>←　Tiếp tục khám phá</button>
+  </dialog>;
+}

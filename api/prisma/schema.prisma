@@ -1,0 +1,104 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+}
+model Category {
+  id String @id
+  name String @unique
+  products Product[]
+}
+model Product {
+  id String @id
+  name String
+  author String
+  description String
+  releasedAt DateTime? @db.Date
+  categoryId String
+  category Category @relation(fields: [categoryId], references: [id])
+  price Int
+  stock Int
+  visible Boolean @default(true)
+  cartItems CartItem[]
+  orderItems OrderItem[]
+  events Event[]
+}
+model User {
+  id String @id @default(uuid())
+  email String @unique
+  passwordHash String
+  name String
+  role String @default("customer")
+  revision Int @default(0)
+  sessions LoginSession[]
+  cart CartItem[]
+  orders Order[]
+  events Event[]
+}
+model LoginSession {
+  tokenHash String @id
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @db.Timestamptz(3)
+}
+model Visitor {
+  id String @id
+  sessionId String
+  lastSeen DateTime @db.Timestamptz(3)
+}
+model CartItem {
+  userId String
+  productId String
+  quantity Int
+  user User @relation(fields: [userId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
+  @@id([userId, productId])
+}
+model Order {
+  id String @id @default(uuid())
+  userId String
+  user User @relation(fields: [userId], references: [id])
+  requestId String
+  recipient String
+  phone String
+  address String
+  status String @default("pending")
+  total Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  items OrderItem[]
+  purchase Event?
+  @@unique([userId, requestId])
+}
+model OrderItem {
+  orderId String
+  productId String
+  order Order @relation(fields: [orderId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
+  title String
+  price Int
+  quantity Int
+  @@id([orderId, productId])
+}
+model Event {
+  id String @id
+  type String
+  userId String?
+  user User? @relation(fields: [userId], references: [id])
+  sessionId String
+  at DateTime @default(now()) @db.Timestamptz(3)
+  productId String?
+  product Product? @relation(fields: [productId], references: [id])
+  orderId String? @unique
+  order Order? @relation(fields: [orderId], references: [id])
+  impressionId String?
+  impression Event? @relation("Clicks", fields: [impressionId], references: [id])
+  clicks Event[] @relation("Clicks")
+  position Int?
+  version String?
+  @@index([type, at])
+  @@index([userId, at])
+  @@index([sessionId, at])
+  @@index([impressionId])
+}

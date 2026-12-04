@@ -1,0 +1,11 @@
+{
+  "name": "nha-sach-database",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@prisma/client": "6.19.0",
+    "prisma": "6.19.0",
+    "redis": "4.7.0"
+  },
+  "scripts": { "generate": "prisma generate", "migrate": "prisma migrate deploy" }
+}
