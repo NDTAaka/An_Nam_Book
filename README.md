@@ -1,0 +1,145 @@
+# Nhà sách
+
+Ứng dụng tiếng Việt bán sách COD. React gọi Express qua `/api`. Express quản lý tài khoản, giỏ, tồn kho, đơn và sự kiện trong PostgreSQL qua Prisma. FastAPI xếp hạng sách. Redis giữ kết quả gợi ý trong 10 phút.
+
+**Tình trạng nghiệm thu.** Đã đóng gói được JSX/CSS, kiểm tra cấu hình Compose, chạy bộ thử thuật toán bằng Node và xuất CSV tham chiếu. Máy phát triển chưa khởi động được Docker Engine. Phép thử giao dịch trên PostgreSQL, trình duyệt với dữ liệu thật, scikit-learn, khôi phục dữ liệu và p95 đang chờ chạy. Các kết quả và giới hạn được ghi trong [nhật ký](docs/progress.md).
+
+## Các bước chạy dự án trên Windows
+
+### 1. Mở Docker Desktop và kiểm tra môi trường
+
+Cài Node.js từ **22.12** và Docker Desktop dùng **Linux containers**, có Docker Compose v2 hỗ trợ `--wait`. Lần dựng đầu cần Internet để tải image và thư viện. Mở Docker Desktop từ menu Start, chờ **Engine running**, rồi mở PowerShell và chạy từng khối lệnh theo thứ tự.
+
+```powershell
+cd C:\DATN
+node --version
+docker compose version
+docker info --format '{{.ServerVersion}}'
+```
+
+Lệnh cuối phải in ra số phiên bản máy chủ Docker. Nếu thấy lỗi chứa `dockerDesktopLinuxEngine`, kiểm tra trạng thái trong cửa sổ Docker Desktop rồi chạy lại lệnh cuối trước khi sang bước 2.
+
+### 2. Tạo cấu hình cho lần chạy đầu
+
+```powershell
+cd C:\DATN
+node scripts/setup-env.mjs
+docker compose config --quiet
+```
+
+Script tạo `C:\DATN\.env` và sinh mật khẩu ngẫu nhiên. Nếu đã có tệp này, script giữ các giá trị hiện tại. Nếu Compose báo thiếu biến, đối chiếu với `.env.example`. Chọn `POSTGRES_PASSWORD` gồm chữ và số cho cơ sở dữ liệu mới, còn `DEMO_PASSWORD` cần dài ít nhất 10 ký tự. Dùng lại mật khẩu PostgreSQL đã thiết lập cho volume hiện có. Lệnh kiểm tra cấu hình thành công sẽ trở về dấu nhắc PowerShell.
+
+### 3. Khởi động dịch vụ và nạp dữ liệu demo
+
+```powershell
+cd C:\DATN
+docker compose up -d --build --wait
+docker compose ps
+```
+
+Khi lệnh khởi động thành công, `docker compose ps` liệt kê năm dịch vụ `web`, `api`, `db`, `redis` và `ai` đang chạy. API tự áp dụng migration. Chạy lệnh seed sau để nạp sách, lịch sử hành vi và tài khoản demo.
+
+```powershell
+cd C:\DATN
+docker compose exec -T api node api/prisma/seed.js --full
+```
+
+Trên cơ sở dữ liệu mới, dòng tổng kết của seed phải hiển thị **200 sách** và **5.000 sự kiện**.
+
+### 4. Mở website và đăng nhập
+
+Mở [trang nhà sách](http://127.0.0.1:8080/) và chọn **Đăng nhập**. Nếu đã đổi `WEB_PORT` trong `.env`, thay `8080` bằng cổng đó. Mật khẩu chung của các tài khoản demo là giá trị `DEMO_PASSWORD` dùng lúc seed lần đầu.
+
+| Tài khoản | Vai trò và dữ liệu ban đầu |
+| --- | --- |
+| `ban2@demo.test` | Khách mới, chưa có lịch sử. |
+| `ban0@demo.test` | An, thường đọc văn học. |
+| `ban1@demo.test` | Minh, thường đọc công nghệ. |
+| `admin@demo.test` | Quản trị sách, tồn kho, đơn và báo cáo. |
+
+Để thử một đơn COD, đăng nhập bằng `ban2@demo.test`, tìm **Mùa gió qua phố**, mở sách mã `S001` rồi thêm 2 cuốn vào giỏ. Với giá ban đầu, tổng là **160.000 đồng**. Nhập thông tin người nhận, chọn **Xác nhận đặt hàng** rồi mở **Đơn hàng** để xem lại.
+
+Image API tạo Prisma Client khi build và chạy `prisma migrate deploy` trước khi lắng nghe. FastAPI nạp trọng số từ `ai/model.json` và xây ma trận TF-IDF ở yêu cầu đầu tiên. Khi danh mục đổi nội dung, dịch vụ tính lại ma trận. Giao diện dùng nginx chuyển tiếp đến Express. Docker chỉ công bố cổng web trên loopback.
+
+**Kiểm tra nhanh sau khi mở.** Endpoint `health` kiểm tra Express. Endpoint `ready` đọc bảng sách trong PostgreSQL.
+
+```powershell
+cd C:\DATN
+curl.exe -i http://127.0.0.1:8080/api/health
+curl.exe -i http://127.0.0.1:8080/api/ready
+curl.exe http://127.0.0.1:8080/api/products/S001
+docker compose logs --tail=30 api ai
+```
+
+**Hai chế độ seed.** Trên DB trống, `docker compose exec -T api node api/prisma/seed.js` tại thư mục gốc tạo 10 sách, 5 thể loại và tài khoản demo. Thêm `--full` để có tổng cộng 200 sách, 100 hồ sơ khách, một quản trị viên và 5.000 sự kiện. Seed dùng mã cố định và bỏ qua mã đã tồn tại, giữ giá, tên, mật khẩu và tồn kho đã sửa. Các đơn mô phỏng là lịch sử trước lúc cửa hàng mở với tồn đầu kỳ. Dùng project thử mới nếu muốn đổi `DEMO_END` và tái tạo toàn bộ lịch sử.
+
+### 5. Dừng dự án và mở lại vào buổi sau
+
+Khi dùng xong, dừng các dịch vụ. PostgreSQL lưu dữ liệu trong volume `pgdata` của project Compose.
+
+```powershell
+cd C:\DATN
+docker compose stop
+```
+
+Buổi sau, mở Docker Desktop, chạy lệnh dưới đây rồi truy cập lại trang nhà sách. Chỉ cần seed ở lần thiết lập dữ liệu demo.
+
+```powershell
+cd C:\DATN
+docker compose up -d --wait
+```
+
+## Các quyết định cần bảo vệ
+
+- **Giá và đơn COD.** Backend khóa dòng người dùng trước khi sửa giỏ hoặc đặt đơn. Cặp duy nhất `userId + requestId` nhận diện lần đặt. Trong cùng giao dịch, backend khóa tồn theo thứ tự mã sách bằng phép giảm có điều kiện, đọc đơn giá, tạo đơn và dòng đơn, ghi một purchase rồi dọn giỏ. Nếu bất kỳ dòng nào không đủ hàng, toàn bộ giao dịch quay lui. Hủy khóa dòng đơn và hoàn kho một lần khi đơn còn chờ xác nhận.
+- **Phiên và sự kiện.** Token đăng nhập ngẫu nhiên nằm trong cookie HttpOnly, cơ sở dữ liệu giữ hash và hạn 7 ngày. Phiên hành vi dùng cookie riêng và bắt đầu phiên mới sau 30 phút không hoạt động. Server gán thời gian UTC. Khóa chính của sự kiện là eventId. Click tham chiếu impression đã ghi và server lấy lại vị trí, phiên bản từ chính impression đó. Purchase là sự kiện lịch sử ở thời điểm đặt COD, kể cả khi đơn được hủy sau đó.
+- **Gợi ý.** Baseline đếm các sessionId mua khác nhau cho mỗi sách trong cửa sổ 30 ngày ngay trước lúc dự đoán. TF-IDF dùng thể loại, tác giả và mô tả. Hồ sơ cộng các vector theo trọng số xem/thêm/mua 1/3/5. Node loại sách đã đặt mua, ẩn, hết hàng và mã trùng, lấy tối đa 5, bù từ baseline nếu thiếu. Cache tách theo DB, tài khoản, phiên bản mô hình và số phiên bản lịch sử. Tương tác mới tăng phiên bản trong giao dịch. Khi trúng cache vẫn đọc lại điều kiện bán. Hết thời hạn gọi Python dùng baseline. Khi Redis lỗi vẫn truy vấn nguồn gốc.
+- **Dashboard.** Hai ngày nhập là ngày địa phương ở Việt Nam, tính đến hết ngày cuối. Phễu chỉ ghi nhận các bước xảy ra theo thứ tự thời gian trong khoảng lọc, mỗi phiên tối đa một lần mỗi bước. CTR lấy nhóm impression trong khoảng lọc rồi đếm bao nhiêu impression từng có click. Danh sách quan tâm đếm view_product. Có danh sách sự kiện gần nhất để đối chiếu mã phiên, đơn và thẻ.
+- **Phạm vi triển khai.** Tiền là số nguyên VND. Các trạng thái đơn gồm chờ xác nhận, đã xác nhận, hoàn thành hoặc đã hủy. Tài khoản tự đăng ký luôn là khách. Bìa hiển thị tên và tác giả từ bản ghi sách.
+
+## Kiểm thử và đánh giá
+
+**Kiểm tra độc lập bằng Node** tại thư mục gốc. Hai lệnh đọc dữ liệu sinh theo seed, chạy được khi Docker đang tắt.
+
+```powershell
+cd C:\DATN
+npm.cmd test
+npm.cmd run evaluate
+```
+
+Kết quả hiện có trong [CSV tham chiếu](reports/evaluation-reference.csv). Hai phương pháp dùng cùng ứng viên và người dùng. Dữ liệu chia theo thời gian thành 3.500 / 750 / 750 sự kiện. Trên mỗi tập, lấy thời điểm bắt đầu làm cutoff và đơn đầu kỳ dự đoán làm mục tiêu cho từng người. Chỉ xét sách còn là ứng viên chưa mua ở cutoff. Mô tả và tồn đầu kỳ mô phỏng có sẵn từ đầu. Chọn cấu hình trên tập hiệu chỉnh theo NDCG rồi Hit Rate, giữ cấu hình đầu khi hòa. Lần chạy hiện tại có 53 người đủ điều kiện hiệu chỉnh và 54 người ở tập cuối. Khi chạy với FastAPI, script kiểm tra thứ tự mã sách khớp bản tham chiếu trước khi xuất CSV scikit-learn.
+
+```powershell
+cd C:\DATN
+docker compose exec -T api node scripts/evaluation.mjs --service
+docker compose cp api:/app/reports/evaluation-sklearn.csv ./reports/evaluation-sklearn.csv
+```
+
+**Nghiệm thu sạch bằng PowerShell.** Chạy tại thư mục gốc sau khi Docker hoạt động. Script sao chép mã nguồn sang thư mục tạm, tạo mật khẩu mới, tên project, volume, DB thử và cổng ngẫu nhiên. Các phép đặt, hủy, đổi tên và hoàn kho đều thực hiện trên dữ liệu thử. Kết quả CSV, benchmark được chép về `reports/`. Script in đường dẫn và lệnh dừng project thử khi kết thúc.
+
+```powershell
+cd C:\DATN
+.\scripts\verify.ps1 -Benchmark
+```
+
+Bỏ `-Benchmark` để chạy phần chức năng. Bộ nghiệm thu bao gồm seed lặp, API phân quyền, hai khách tranh cuốn cuối, gửi lại đặt/hủy, rollback giỏ nhiều dòng, eventId và liên kết click, kiểm tra cache cũ, mất AI/Redis, Chromium thao tác qua nginx, đổi tên bằng SQL rồi tải lại UI, restart và `pg_dump`/`pg_restore` sang một database mới. Phép đo tải dùng 10 tài khoản đồng thời trong **5 phút cho mỗi chế độ**. Với cache lạnh, xóa đúng khóa của tài khoản trước từng request, ngoài khoảng đo. File `reports/benchmark.json` chỉ xuất sau khi đo, có p95, tỷ lệ lỗi và cấu hình CPU, RAM, giới hạn container. Mục tiêu p95 nóng là dưới 500 ms.
+
+## Bản đồ mã nguồn
+
+| Đường dẫn | Vai trò |
+| --- | --- |
+| `web/src/` | Tìm kiếm, chi tiết, gợi ý, xác thực, giỏ, đơn, quản trị và báo cáo. |
+| `api/src/app.js`, `commerce.js` | Hợp đồng HTTP, quyền truy cập và giao dịch nghiệp vụ. |
+| `api/prisma/` | Schema, migration, kết nối DB/Redis, bộ sinh dữ liệu và seed. |
+| `api/src/events.js`, `metrics.js`, `recommend.js` | Phiên hành vi, đo lường, cache và điều phối AI. |
+| `ai/ranker.py`, `ai/main.py` | Mô hình nội dung và endpoint nội bộ `POST /internal/rank`. |
+| `scripts/`, `qa/` | Đánh giá, đo tải, kiểm thử độc lập, tích hợp và trình duyệt. |
+| `compose.yaml` | Năm dịch vụ sản phẩm và profile Chromium dùng cho QA. |
+
+Đường phát triển frontend dùng Vite với proxy trong `web/vite.config.js`. Nếu chạy API theo cách native, tại thư mục gốc cài `npm.cmd ci`, rồi `npm.cmd install --prefix api/prisma`. Cấu hình `DATABASE_URL`, `REDIS_URL`, `AI_URL` tới các dịch vụ của môi trường phát triển. Prisma CLI cần `DATABASE_URL` trong môi trường terminal khi chạy `npm.cmd --prefix api/prisma run generate` và `npm.cmd --prefix api/prisma run migrate`. Chạy `npm.cmd run dev:api` và `npm.cmd run dev:web` ở hai terminal tại thư mục gốc rồi mở `http://127.0.0.1:5173/`. Các dịch vụ dữ liệu của Compose mặc định ở mạng nội bộ.
+
+Frontend và Express dùng lockfile ở gốc. Gói Prisma/Redis có manifest riêng với phiên bản trực tiếp cố định. Môi trường phát triển bị chặn registry nên chưa tạo được lockfile phụ thuộc bắc cầu cho gói này. Sau lần build có mạng, tại thư mục gốc có thể lấy lockfile đã giải quyết bằng `docker compose cp api:/app/api/prisma/package-lock.json api/prisma/package-lock.json`. Dockerfile dùng `npm ci` khi file này có mặt.
+
+[Kịch bản bảo vệ 8 phút](docs/demo.md) · [Nhật ký và kết quả thực tế](docs/progress.md)
+#   A n _ N a m _ B o o k  
+ 
