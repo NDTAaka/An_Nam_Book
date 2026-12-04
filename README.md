@@ -29,6 +29,29 @@ docker compose config --quiet
 
 Script tạo `C:\DATN\.env` và sinh mật khẩu ngẫu nhiên. Nếu đã có tệp này, script giữ các giá trị hiện tại. Nếu Compose báo thiếu biến, đối chiếu với `.env.example`. Chọn `POSTGRES_PASSWORD` gồm chữ và số cho cơ sở dữ liệu mới, còn `DEMO_PASSWORD` cần dài ít nhất 10 ký tự. Dùng lại mật khẩu PostgreSQL đã thiết lập cho volume hiện có. Lệnh kiểm tra cấu hình thành công sẽ trở về dấu nhắc PowerShell.
 
+### Cấu hình email xác thực
+
+Chạy `node scripts/setup-env.mjs` từ thư mục gốc để sinh hai khóa độc lập `JWT_SECRET` và `OTP_SECRET` trong `.env`. Đối với bản cài cũ, script bổ sung khóa còn thiếu. Khi nâng cấp từ cookie phiên cũ, người dùng cần đăng nhập lại.
+
+Chép các biến SMTP từ `.env.example` vào `.env`. Đặt `SMTP_HOST` theo nhà cung cấp hộp thư, dùng `SMTP_PORT=587` cho STARTTLS hoặc `465` cho TLS trực tiếp. Điền tài khoản SMTP vào `SMTP_USER`, mật khẩu SMTP hoặc mật khẩu ứng dụng vào `SMTP_PASS`. Đặt `MAIL_FROM` thành địa chỉ của chủ website đã được nhà cung cấp xác nhận cho phép gửi. Với website HTTPS, đặt `COOKIE_SECURE=true`. Express sau nginx trong Compose tin cậy một proxy. Nếu thêm proxy phía trước nginx, cấu hình nginx nhận IP thực từ đúng proxy tin cậy để hạn mức IP áp dụng cho từng khách.
+
+Sau khi chỉnh cấu hình, chạy từ thư mục gốc:
+
+```powershell
+docker compose up -d --build --wait api web
+```
+
+API chạy `npm --prefix api/prisma run migrate` khi khởi động. Migration `202612040002_email_auth` bổ sung bảng mã xác minh và bảng giới hạn yêu cầu. Nếu chạy ngoài Docker, cấu hình `DATABASE_URL` trong môi trường shell rồi chạy `npm --prefix api/prisma install`, `npm --prefix api/prisma run generate` và `npm --prefix api/prisma run migrate`.
+
+Đăng ký tại `/dang-ky`, khôi phục mật khẩu tại `/quen-mat-khau`. OTP có hạn 5 phút, gửi lại sau 60 giây, tối đa 5 lần nhập mỗi mã. Mỗi giờ, API nhận tối đa 8 yêu cầu gửi theo email, 60 theo IP, 40 yêu cầu xác minh theo email và 150 theo IP. Sau xác minh, khách có 5 phút để đặt mật khẩu. Các yêu cầu ghi qua API cần header `X-An-Nam-Request: 1`; frontend gửi tự động, API chỉ phục vụ trình duyệt cùng nguồn.
+
+Để chạy bộ kiểm thử với PostgreSQL tạm và hộp thư Mailpit bắt buộc STARTTLS:
+
+```powershell
+docker compose -p annamauth-test -f qa/compose.auth.yaml run --build --rm api
+docker compose -p annamauth-test -f qa/compose.auth.yaml down
+```
+
 ### 3. Khởi động dịch vụ và nạp dữ liệu demo
 
 ```powershell
@@ -92,7 +115,7 @@ docker compose up -d --wait
 ## Các quyết định cần bảo vệ
 
 - **Giá và đơn COD.** Backend khóa dòng người dùng trước khi sửa giỏ hoặc đặt đơn. Cặp duy nhất `userId + requestId` nhận diện lần đặt. Trong cùng giao dịch, backend khóa tồn theo thứ tự mã sách bằng phép giảm có điều kiện, đọc đơn giá, tạo đơn và dòng đơn, ghi một purchase rồi dọn giỏ. Nếu bất kỳ dòng nào không đủ hàng, toàn bộ giao dịch quay lui. Hủy khóa dòng đơn và hoàn kho một lần khi đơn còn chờ xác nhận.
-- **Phiên và sự kiện.** Token đăng nhập ngẫu nhiên nằm trong cookie HttpOnly, cơ sở dữ liệu giữ hash và hạn 7 ngày. Phiên hành vi dùng cookie riêng và bắt đầu phiên mới sau 30 phút không hoạt động. Server gán thời gian UTC. Khóa chính của sự kiện là eventId. Click tham chiếu impression đã ghi và server lấy lại vị trí, phiên bản từ chính impression đó. Purchase là sự kiện lịch sử ở thời điểm đặt COD, kể cả khi đơn được hủy sau đó.
+- **Phiên và sự kiện.** JWT HS256 có hạn 15 phút, nằm trong cookie HttpOnly. API kiểm tra chữ ký, issuer, audience, thời hạn và bản ghi phiên trong PostgreSQL. Người dùng đăng nhập lại khi hết hạn. Phiên hành vi dùng cookie riêng và bắt đầu phiên mới sau 30 phút không hoạt động. Server gán thời gian UTC. Khóa chính của sự kiện là eventId. Click tham chiếu impression đã ghi và server lấy lại vị trí, phiên bản từ chính impression đó. Purchase là sự kiện lịch sử ở thời điểm đặt COD, kể cả khi đơn được hủy sau đó.
 - **Gợi ý.** Baseline đếm các sessionId mua khác nhau cho mỗi sách trong cửa sổ 30 ngày ngay trước lúc dự đoán. TF-IDF dùng thể loại, tác giả và mô tả. Hồ sơ cộng các vector theo trọng số xem/thêm/mua 1/3/5. Node loại sách đã đặt mua, ẩn, hết hàng và mã trùng, lấy tối đa 5, bù từ baseline nếu thiếu. Cache tách theo DB, tài khoản, phiên bản mô hình và số phiên bản lịch sử. Tương tác mới tăng phiên bản trong giao dịch. Khi trúng cache vẫn đọc lại điều kiện bán. Hết thời hạn gọi Python dùng baseline. Khi Redis lỗi vẫn truy vấn nguồn gốc.
 - **Dashboard.** Hai ngày nhập là ngày địa phương ở Việt Nam, tính đến hết ngày cuối. Phễu chỉ ghi nhận các bước xảy ra theo thứ tự thời gian trong khoảng lọc, mỗi phiên tối đa một lần mỗi bước. CTR lấy nhóm impression trong khoảng lọc rồi đếm bao nhiêu impression từng có click. Danh sách quan tâm đếm view_product. Có danh sách sự kiện gần nhất để đối chiếu mã phiên, đơn và thẻ.
 - **Phạm vi triển khai.** Tiền là số nguyên VND. Các trạng thái đơn gồm chờ xác nhận, đã xác nhận, hoàn thành hoặc đã hủy. Tài khoản tự đăng ký luôn là khách. Bìa hiển thị tên và tác giả từ bản ghi sách.

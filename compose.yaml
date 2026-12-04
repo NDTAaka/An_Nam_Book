@@ -38,6 +38,15 @@ services:
       AI_URL: http://ai:8000
       API_HOST: 0.0.0.0
       API_PORT: 3001
+      TRUST_PROXY: "1"
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      JWT_SECRET: ${JWT_SECRET:-}
+      OTP_SECRET: ${OTP_SECRET:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-}
       DEMO_PASSWORD: ${DEMO_PASSWORD:?Dat DEMO_PASSWORD trong .env}
       DEMO_END: ${DEMO_END:-2026-11-21T00:00:00Z}
     depends_on:

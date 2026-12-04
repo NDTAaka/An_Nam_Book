@@ -1,20 +1,23 @@
 import express from 'express';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { db } from '../prisma/store.js';
-import { fail, string, number, publicUser, digest, matches, hashPassword } from './security.js';
+import { fail, string, number, publicUser } from './security.js';
 import { record, touch } from './events.js';
 import { changeCart, checkout, getCart, transition, withLines } from './commerce.js';
 import { recommendations } from './recommend.js';
 import { dateRange, summarize } from './metrics.js';
 
+import { installAuth, sessionUser } from './auth.js';
+
 export const app = express();
 const api = express.Router();
+if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use('/api', api);
 api.use(express.json({ limit: '32kb' }));
 api.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers['sec-fetch-site'] === 'cross-site') return res.status(
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && (req.headers['sec-fetch-site'] === 'cross-site' || req.get('X-An-Nam-Request') !== '1')) return res.status(
     403).json({ error: 'Nguồn yêu cầu không hợp lệ.' });
   req.body ??= {};
   next();
@@ -30,13 +33,10 @@ api.use(async (req, res, next) => {
   req.visitor = cookies.visitor;
   if (!/^[0-9a-f-]{36}$/.test(req.visitor || '')) {
     req.visitor = randomUUID();
-    res.cookie('visitor', req.visitor, { ...options, maxAge: 30 * 86400000 });
+    res.cookie('visitor', req.visitor, { ...options, secure: options.secure || req.secure, maxAge: 30 * 86400000 });
   }
   req.token = cookies.session;
-  if (req.token) {
-    const session = await db.loginSession.findUnique({ where: { tokenHash: digest(req.token) }, include: { user: true } });
-    if (session && session.expiresAt > new Date()) req.user = session.user;
-  }
+  if (req.token) req.user = await sessionUser(req.token);
   if (req.method === 'GET') await db.$transaction(tx => touch(tx, req.visitor));
   next();
 });
@@ -49,34 +49,7 @@ function admin(req, _res, next) { if (req.user.role !== 'admin') fail(403, 'Ch�
 api.get('/session', async (req, res) => {
   res.json({ user: req.user ? publicUser(req.user) : null });
 });
-async function signIn(req, res, user) {
-  const token = randomBytes(32).toString('hex');
-  if (req.token) await db.loginSession.deleteMany({ where: { tokenHash: digest(req.token) } });
-  await db.loginSession.create({ data: { tokenHash: digest(token), userId: user.id, expiresAt: new Date(Date.now() + 7 *
-        86400000) } });
-  res.cookie('session', token, { ...options, maxAge: 7 * 86400000 });
-  res.cookie('visitor', randomUUID(), { ...options, maxAge: 30 * 86400000 });
-  res.json(publicUser(user));
-}
-api.post('/login', async (req, res) => {
-  const email = string(req.body.email, 'email').toLowerCase(),
-    password = string(req.body.password, 'mật khẩu', 256);
-  const user = await db.user.findUnique({ where: { email } });
-  if (!user || !await matches(password, user.passwordHash)) fail(401, 'Email hoặc mật khẩu chưa đúng.');
-  await signIn(req, res, user);
-});
-api.post('/register', async (req, res) => {
-  const email = string(req.body.email, 'email').toLowerCase(),
-    password = string(req.body.password, 'mật khẩu', 256);
-  if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 10) fail(400, 'Cần email hợp lệ và mật khẩu ít nhất 10 ký tự.');
-  const user = await db.user.create({ data: { email, passwordHash: await hashPassword(password), name: string(req.body.name,
-        'họ tên') } });
-  await signIn(req, res, user);
-});
-api.post('/logout', async (req, res) => {
-  if (req.token) await db.loginSession.deleteMany({ where: { tokenHash: digest(req.token) } });
-  res.clearCookie('session', options).clearCookie('visitor', options).json({ ok: true });
-});
+installAuth(api);
 api.get('/categories', async (_req, res) => res.json(await db.category.findMany({ orderBy: { name: 'asc' } })));
 api.get('/products', async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 180),

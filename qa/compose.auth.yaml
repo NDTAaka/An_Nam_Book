@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    tmpfs: /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  mailbox:
+    image: axllent/mailpit:v1.27
+    environment:
+      MP_SMTP_TLS_CERT: sans:mailbox
+      MP_SMTP_TLS_KEY: sans:mailbox
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+  api:
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+      mailbox:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://postgres@db:5432/postgres
+      SMTP_HOST: mailbox
+      SMTP_PORT: 1025
+      MAIL_FROM: owner@example.test
+      AUTH_TEST: isolated
+    command: ["sh", "-ec", "openssl s_client -starttls smtp -connect mailbox:1025 </dev/null 2>/dev/null | openssl x509 > /tmp/qa.pem && npm --prefix api/prisma run migrate && NODE_EXTRA_CA_CERTS=/tmp/qa.pem node scripts/auth-test.mjs"]

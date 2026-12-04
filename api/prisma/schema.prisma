@@ -48,6 +48,23 @@ model Visitor {
   sessionId String
   lastSeen DateTime @db.Timestamptz(3)
 }
+model EmailChallenge {
+  email String
+  purpose String
+  codeMac String?
+  ticketHash String?
+  attempts Int @default(0)
+  sentAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  @@id([email, purpose])
+  @@index([expiresAt])
+}
+model AuthQuota {
+  key String @id
+  count Int
+  expiresAt DateTime @db.Timestamptz(3)
+  @@index([expiresAt])
+}
 model CartItem {
   userId String
   productId String

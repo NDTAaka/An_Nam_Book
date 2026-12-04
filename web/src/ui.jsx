@@ -5,8 +5,8 @@ export const statuses = { pending: 'Chờ xác nhận', confirmed: 'Đã xác nh
 export { go } from './router.js';
 export async function api(path, method = 'GET', body) {
   let res;
-  try { res = await fetch('/api' + path, { method, credentials: 'same-origin', headers: body ?
-      { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal
+  try { res = await fetch('/api' + path, { method, credentials: 'same-origin', headers: { 'X-An-Nam-Request': '1',
+      ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal
         .timeout(20000) }); } catch { throw Error('Không thể kết nối với máy chủ. Vui lòng thử lại.'); }
   const data = await res.json().catch(() => null);
   if (!res.ok || data === null) throw Error(data?.error || 'Máy chủ chưa sẵn sàng.');

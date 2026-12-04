@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { api, go, Result, useAction, useLoad } from './ui.jsx';
-import { Catalog, Detail, FeaturedDetail, Login, Recommendations } from './Store.jsx';
+import { Catalog, Detail, FeaturedDetail, Recommendations } from './Store.jsx';
 import { About, Journal } from './Reading.jsx';
 import { Bestsellers, BookListing } from './Shelves.jsx';
 import { currentPath, followLink } from './router.js';
 import { Cart, Order, Orders } from './Orders.jsx';
 import { Books, Report } from './Admin.jsx';
+import Login from './Login.jsx';
 import Health from './Health.jsx';
 
 const navigation = [
@@ -89,8 +90,8 @@ export default function App() {
   let content;
   if (page === 'ket-noi') content = <Health/>;
   else if (needLogin && session.data === undefined) content = <Result state={session}/>;
-  else if (page === 'dang-nhap' || (!user && needLogin)) content =
-    <Login next={params.get('next') || (needLogin ? path : '/')} onUser={()=>{session.retry();changed();}}/>;
+  else if (['dang-nhap','dang-ky','quen-mat-khau'].includes(page) || (!user && needLogin)) content =
+    <Login key={page} mode={page === 'dang-ky' ? 'register' : page === 'quen-mat-khau' ? 'reset' : 'login'} completed={params.get('hoan-tat')} next={params.get('next') || (needLogin ? path : '/')} onUser={()=>{session.retry();changed();}}/>;
   else if (page === 'gioi-thieu') content = <About/>;
   else if (page === 'tin-sach') content = <Journal slug={id}/>;
   else if (page === 'sach-noi-bat' && id === 'nha-gia-kim') content = <FeaturedDetail user={user} onChange={changed}/>;

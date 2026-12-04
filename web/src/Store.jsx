@@ -1,7 +1,7 @@
 import { articleUrl, stories } from './Reading.jsx';
 import { newReleases } from './Shelves.jsx';
 import React, { useEffect, useRef, useState } from 'react';
-import { api, Book, Cover, Field, go, money, QuickView, Result, useAction, useLoad } from './ui.jsx';
+import { api, Book, Cover, go, money, QuickView, Result, useAction, useLoad } from './ui.jsx';
 
 function Recommendation({ book, position, version, ranked }) {
   const ref = useRef(null),
@@ -198,27 +198,4 @@ export function FeaturedDetail(props) {
 export function Detail({ id, ...props }) {
   const product = useLoad('/products/' + encodeURIComponent(id));
   return <Result state={product}>{p=><ProductInfo key={p.id} p={p} {...props}/>}</Result>;
-}
-export function Login({ onUser, next }) {
-  const [register, setRegister] = useState(false), action = useAction();
-  return <section className="panel narrow">
-      <h1>{register?'Tạo tài khoản':'Đăng nhập'}</h1>
-      <form onSubmit={e=>{
-    e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget));action.run(async()=>{onUser(await api(register?'/register':'/login','POST',data));go(next?.startsWith('/')?next:'/');});
-  }}>
-        {register&&<Field label="Họ tên" name="name" required/>}
-        <Field label="Email" name="email" type="email" autoComplete="username" required/>
-        <Field
-          label="Mật khẩu"
-          name="password"
-          type="password"
-          autoComplete={register?'new-password':'current-password'}
-          required/>
-        <button disabled={action.busy}>{register?'Tạo tài khoản':'Đăng nhập'}</button>
-      </form>
-      <p role="status">{action.message}</p>
-      <button className="secondary" onClick={()=>setRegister(!register)}>
-        {register?'Đã có tài khoản':'Đăng ký tài khoản mới'}
-      </button>
-    </section>;
 }
