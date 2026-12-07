@@ -28,7 +28,10 @@ model Product {
 model User {
   id String @id @default(uuid())
   email String @unique
+  emailVerified Boolean @default(false)
   passwordHash String
+  phone String?
+  addresses Address[]
   name String
   role String @default("customer")
   revision Int @default(0)
@@ -36,6 +39,21 @@ model User {
   cart CartItem[]
   orders Order[]
   events Event[]
+}
+model Address {
+  id String @id @default(uuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipient String
+  phone String
+  address String
+  provinceCode String?
+  wardCode String?
+  detail String?
+  note String @default("")
+  isDefault Boolean @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([userId])
 }
 model LoginSession {
   tokenHash String @id
@@ -82,6 +100,7 @@ model Order {
   phone String
   address String
   status String @default("pending")
+  note String @default("")
   total Int
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   items OrderItem[]

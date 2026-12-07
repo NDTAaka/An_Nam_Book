@@ -1,0 +1,110 @@
+import React, { useEffect, useState } from 'react';
+import { AddressForm, DeliveryText, draftAddress, formattedAddress } from './AddressForm.jsx';
+import { availability, EmptyCart, Totals } from './Cart.jsx';
+import { api, money, Result, useAction, useLoad } from './ui.jsx';
+
+function differences(previous, next) {
+  const changes = [];
+  for (const line of previous.items) {
+    const old = line.product, match = next.items.find(i => i.productId === old.id);
+    if (!match) { changes.push(old.name + ' đã được xóa khỏi giỏ.'); continue; }
+    const p = match.product, fields = [];
+    if (old.price !== p.price) fields.push('giá ' + money(old.price) + ' → ' + money(p.price));
+    if (old.stock !== p.stock) fields.push('tồn kho ' + old.stock + ' → ' + p.stock);
+    if (line.quantity !== match.quantity) fields.push('số lượng ' + line.quantity + ' → ' + match.quantity);
+    if (old.visible !== p.visible) fields.push(p.visible ? 'đã bán trở lại' : 'đã ngừng bán');
+    if (fields.length) changes.push(old.name + ' · ' + fields.join(', '));
+  }
+  for (const line of next.items) if (!previous.items.some(i => i.productId === line.productId))
+    changes.push('Đã thêm ' + line.product.name + ' × ' + line.quantity);
+  return changes;
+}
+function Confirmation({ order }) {
+  return <section className="panel"><h2>Đặt hàng thành công</h2><p>Mã đơn · {order.id}</p>
+    <DeliveryText row={order}/><p>Tổng COD · <strong>{money(order.total)}</strong></p>
+    <a className="button" href={'/don/'+order.id}>Xem đơn hàng</a></section>;
+}
+function CheckoutForm({ user, initialCart, addresses, directory, changed }) {
+  const draftKey = 'delivery-'+user.id, requestKey = 'checkout-'+user.id;
+  const [stored] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem(draftKey)) || {}; } catch { return {}; }
+  });
+  const initial = stored.id === undefined ? addresses.find(r => r.isDefault) : addresses.find(r => r.id === stored.id);
+  const [id, setId] = useState(initial?.id || '');
+  const [draft, setDraft] = useState(stored.draft || draftAddress(user, initial));
+  const [save, setSave] = useState(stored.save || false), [order, setOrder] = useState(null);
+  const [cart, setCart] = useState(initialCart), [changes, setChanges] = useState([]);
+  const [rows, setRows] = useState(addresses), action = useAction();
+  const selected = rows.find(row => row.id === id), editing = !selected?.current;
+  useEffect(() => {
+    if (order) sessionStorage.removeItem(draftKey);
+    else sessionStorage.setItem(draftKey, JSON.stringify({ id, draft, save }));
+  }, [id, draft, save, order, draftKey]);
+  function choose(next, options = rows) {
+    setId(next); setDraft(draftAddress(user, options.find(row => row.id === next))); setSave(false);
+  }
+  async function submit() {
+    const requestId = sessionStorage.getItem(requestKey) || crypto.randomUUID();
+    sessionStorage.setItem(requestKey, requestId);
+    try {
+      const result = await api('/orders','POST',{ requestId, quote: cart.quote, addressId: id || undefined,
+        reviewedAddress: selected && JSON.stringify([selected.recipient, selected.phone, selected.address, selected.note]),
+        delivery: editing ? draft : undefined, saveAddress: editing && save });
+      setOrder(result); sessionStorage.removeItem(requestKey); changed();
+    } catch (e) {
+      if (e.cart) { setChanges(differences(cart, e.cart)); setCart(e.cart); changed(); }
+      else if (selected && [404,409].includes(e.status)) {
+        const latest = await api('/addresses');
+        setRows(latest);
+        const exists = latest.some(r => r.id === id);
+        if (editing && !exists) setId('');
+        else if (!editing) choose(exists ? id : '', latest);
+      }
+      throw e;
+    }
+  }
+  if (order) return <Confirmation order={order}/>;
+  if (!cart.items.length) return <EmptyCart/>;
+  const recipient = editing ? { ...draft, address: formattedAddress(draft, directory.provinces) } : selected;
+  return <form className="checkout-grid" onSubmit={e => { e.preventDefault(); action.run(submit); }}>
+    <section className="delivery"><h2>Địa chỉ giao hàng</h2>
+      <label>Chọn địa chỉ<select aria-label="Chọn địa chỉ" value={id} onChange={e => choose(e.target.value)}>
+        {rows.map(row => <option key={row.id} value={row.id}>{row.isDefault ? 'Mặc định · ' : ''}{row.recipient} · {row.address}</option>)}
+        <option value="">Thêm địa chỉ mới</option></select></label>
+      {editing && <><AddressForm key={id} directory={directory} draft={draft} setDraft={setDraft} original={selected}/>
+        <label className="check-line"><input type="checkbox" checked={save} onChange={e => setSave(e.target.checked)}/>Lưu vào sổ địa chỉ</label></>}
+      <h2>Người nhận hàng</h2><DeliveryText row={recipient}/>
+      <a href="/gio-hang">← Quay lại giỏ hàng</a>
+    </section>
+    <aside className="order-summary"><h2>Đơn hàng của bạn</h2>
+      <ul className="list">{cart.items.map(i => <li key={i.productId}><strong>{i.product.name}</strong>
+        <div>{i.quantity} × {money(i.product.price)} · {money(i.quantity*i.product.price)}</div>
+        {availability(i) && <p className="problem">{availability(i)}</p>}</li>)}</ul>
+      <Totals cart={cart}/><p>Thanh toán khi nhận hàng (COD)</p>
+      {changes.length > 0 && <div className="problem" role="alert"><strong>Thay đổi cần xác nhận</strong>
+        <ul>{changes.map(s => <li key={s}>{s}</li>)}</ul></div>}
+      <button disabled={action.busy || cart.items.some(availability)}>{action.busy ? 'Đang đặt hàng…' :
+        changes.length ? 'Xác nhận đặt hàng với thay đổi trên' : 'Xác nhận đặt hàng'}</button>
+      <p role="status">{action.message}</p></aside></form>;
+}
+export default function Checkout({ user, changed }) {
+  const cart = useLoad('/cart'), addresses = useLoad('/addresses'), directory = useLoad('/address-directory');
+  const key = 'checkout-'+user.id;
+  const [pending] = useState(() => sessionStorage.getItem(key));
+  return <section className="checkout"><h1>Thanh toán</h1>
+    <Result state={cart}>{c => {
+      const form = !c.items.length ? <EmptyCart/> : <Result state={addresses} empty={null}>{rows =>
+        <Result state={directory}>{d => <CheckoutForm user={user} initialCart={c} addresses={rows} directory={d} changed={changed}/>}</Result>}</Result>;
+      return pending ? <RecoveredOrder requestId={pending} storageKey={key}>{form}</RecoveredOrder> : form;
+    }}</Result></section>;
+}
+function RecoveredOrder({ requestId, storageKey, children }) {
+  const state = useLoad('/orders/request/'+encodeURIComponent(requestId));
+  useEffect(() => {
+    if (state.data?.order) {
+      sessionStorage.removeItem(storageKey);
+      sessionStorage.removeItem('delivery-'+state.data.order.userId);
+    }
+  }, [state.data, storageKey]);
+  return <Result state={state}>{({ order }) => order ? <Confirmation order={order}/> : children}</Result>;
+}

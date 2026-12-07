@@ -1,5 +1,6 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { checkoutFlow } from './checkout.mjs';
 const browser = await chromium.launch();
 const host = 'http://127.0.0.1';
 const errors = [];
@@ -14,7 +15,7 @@ async function login(p, email) {
   await p.getByLabel('Email').fill(email);
   await p.getByLabel('Mật khẩu').fill(process.env.DEMO_PASSWORD);
   await p.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await p.getByRole('button', { name: /Đăng xuất/ }).waitFor();
+  await p.locator('.cart-count').waitFor();
 }
 try {
   const anon = await page();
@@ -57,18 +58,7 @@ try {
   }
   assert.notDeepEqual(...checks);
   const buyer = await page();
-  await login(buyer, 'ban2@demo.test');
-  await buyer.goto(host + '/#/sach/S001');
-  await buyer.getByLabel('Số lượng').fill('2');
-  await buyer.getByRole('button', { name: 'Thêm vào giỏ' }).click();
-  await buyer.getByText('Đã thêm vào giỏ.').waitFor();
-  await buyer.getByRole('link', { name: 'Giỏ hàng', exact: true }).click();
-  await buyer.reload();
-  assert.match(await buyer.getByRole('heading', { name: /Tổng cộng/ }).innerText(), /160.000/);
-  await buyer.getByLabel('Điện thoại').fill('0900000000');
-  await buyer.getByLabel('Địa chỉ giao sách').fill('Địa chỉ kiểm thử');
-  await buyer.getByRole('button', { name: 'Xác nhận đặt hàng' }).click();
-  await buyer.getByRole('heading', { name: 'Chi tiết đơn hàng' }).waitFor();
+  await checkoutFlow(buyer, host);
   const admin = await page();
   await login(admin, 'admin@demo.test');
   await admin.getByRole('link', { name: 'Báo cáo', exact: true }).click();

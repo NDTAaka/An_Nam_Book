@@ -9,7 +9,7 @@ export async function api(path, method = 'GET', body) {
       ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal
         .timeout(20000) }); } catch { throw Error('Không thể kết nối với máy chủ. Vui lòng thử lại.'); }
   const data = await res.json().catch(() => null);
-  if (!res.ok || data === null) throw Error(data?.error || 'Máy chủ chưa sẵn sàng.');
+  if (!res.ok || data === null) throw Object.assign(Error(data?.error || 'Máy chủ chưa sẵn sàng.'), { cart: data?.cart, status: res.status });
   return data;
 }
 export function useLoad(path, revision = 0) {
@@ -20,7 +20,7 @@ export function useLoad(path, revision = 0) {
     api(path).then(data => { if (active) set({ key, data }); }, error => { if (active) set({ key, error: error.message }); });
     return () => { active = false; };
   }, [key]);
-  return { ...(state.key === key ? state : {}), retry: () => setAttempt(n => n + 1) };
+  return { ...(state.key === key ? state : {}), setData: data => set({ key, data }), retry: () => setAttempt(n => n + 1) };
 }
 export function Result({ state, children, empty = 'Chưa có dữ liệu.' }) {
   if (state.error) return <div className="notice" role="alert">

@@ -32,7 +32,7 @@ export default function Login({ mode, next, onUser, completed }) {
       setCode(''); setTicket(result.ticket); setStep('password');
     } else {
       await api(register ? '/register' : '/reset-password', 'POST', { ...data, email, ticket });
-      onUser(); go('/dang-nhap?hoan-tat=' + mode);
+      onUser(); go('/dang-nhap?' + new URLSearchParams({ 'hoan-tat': mode, next }));
     }
   }
   const heading = login ? 'Đăng nhập' : register ? 'Tạo tài khoản' : 'Quên mật khẩu';
@@ -61,7 +61,7 @@ export default function Login({ mode, next, onUser, completed }) {
     <p role="status">{action.message}</p>
     {!login && step !== 'email' && <button className="secondary" disabled={action.busy || seconds > 0}
       onClick={()=>action.run(send)}>{seconds ? 'Gửi lại sau ' + seconds + ' giây' : 'Gửi lại mã'}</button>}
-    {login ? <p><a href="/dang-ky">Đăng ký tài khoản mới</a> · <a href="/quen-mat-khau">Quên mật khẩu?</a></p> :
-      <p><a href="/dang-nhap">Về trang đăng nhập</a></p>}
+    {login ? <p><a href={'/dang-ky?next='+encodeURIComponent(next)}>Đăng ký tài khoản mới</a> · <a href={'/quen-mat-khau?next='+encodeURIComponent(next)}>Quên mật khẩu?</a></p> :
+      <p><a href={'/dang-nhap?next='+encodeURIComponent(next)}>Về trang đăng nhập</a></p>}
   </section>;
 }

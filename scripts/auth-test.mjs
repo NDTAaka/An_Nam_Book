@@ -70,6 +70,10 @@ try {
   assert.equal((await login(other,password)).status, 200);
   assert.equal((await browser('/admin/products')).status, 403);
   assert.equal((await browser('/session')).data.user.email, email);
+  const profile = await browser('/profile','PATCH',{ name:'Bạn đọc OTP', phone:'0900000000', email:'changed@example.test' });
+  assert.equal(profile.status,200);
+  assert.equal(profile.data.email,email);
+  assert.equal(profile.data.emailVerified,true);
   const secondUser = await db.user.create({ data: { email: randomUUID()+'@example.test', name: 'Bạn đọc khác', passwordHash: 'fixture' } });
   const order = await db.order.create({ data: { userId: secondUser.id, requestId: randomUUID(), recipient: 'Bạn đọc khác', phone: '0', address: 'Test', total: 0 } });
   assert.equal((await browser('/orders/'+order.id)).status,404);

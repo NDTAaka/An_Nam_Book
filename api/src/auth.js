@@ -148,9 +148,9 @@ export function installAuth(api) {
         if (!used.count) fail(400, 'Xác minh đã hết hiệu lực. Vui lòng yêu cầu mã mới.');
         const passwordHash = await hashPassword(password);
         if (purpose === 'register') {
-          await tx.user.create({ data: { email, passwordHash, role: 'customer', name: string(req.body.name, 'họ tên') } });
+          await tx.user.create({ data: { email, emailVerified: true, passwordHash, role: 'customer', name: string(req.body.name, 'họ tên') } });
         } else {
-          const user = await tx.user.update({ where: { email }, data: { passwordHash } });
+          const user = await tx.user.update({ where: { email }, data: { passwordHash, emailVerified: true } });
           await tx.loginSession.deleteMany({ where: { userId: user.id } });
         }
       });

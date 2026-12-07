@@ -2,7 +2,33 @@
 
 Ứng dụng tiếng Việt bán sách COD. React gọi Express qua `/api`. Express quản lý tài khoản, giỏ, tồn kho, đơn và sự kiện trong PostgreSQL qua Prisma. FastAPI xếp hạng sách. Redis giữ kết quả gợi ý trong 10 phút.
 
-**Tình trạng nghiệm thu.** Đã đóng gói được JSX/CSS, kiểm tra cấu hình Compose, chạy bộ thử thuật toán bằng Node và xuất CSV tham chiếu. Máy phát triển chưa khởi động được Docker Engine. Phép thử giao dịch trên PostgreSQL, trình duyệt với dữ liệu thật, scikit-learn, khôi phục dữ liệu và p95 đang chờ chạy. Các kết quả và giới hạn được ghi trong [nhật ký](docs/progress.md).
+## Tài khoản, giỏ hàng và thanh toán COD
+
+Biểu tượng người dùng mở `/tai-khoan`. Giỏ hàng ở `/gio-hang`, thanh toán ở `/thanh-toan`. Giả định phí giao hàng là **0 đồng cho mọi đơn**. Tổng COD bằng tiền sách, như phép tính trong phiên bản trước.
+
+Với database hiện có, chạy `docker compose up -d --build`. API tự chạy `prisma migrate deploy` trước khi phục vụ. Khi chạy Node trực tiếp, cấu hình `DATABASE_URL` trỏ đúng PostgreSQL rồi chạy các lệnh sau từ thư mục gốc trước khi mở hai tiến trình dev như thường lệ.
+
+```sh
+npm --prefix api/prisma run generate
+npm --prefix api/prisma run migrate
+```
+
+Migration chép nguyên văn những địa chỉ nhận hàng khác nhau từ đơn cũ vào sổ của từng khách, chọn địa chỉ dùng gần nhất làm mặc định ban đầu. Khách chọn lại đơn vị hành chính khi sửa hoặc đặt đơn mới với địa chỉ đó. Mỗi đơn giữ tên, điện thoại, địa chỉ, ghi chú, tên sách, giá và số lượng lúc đặt. Email chỉ đọc. Tài khoản có bằng chứng xác minh OTP hiển thị nhãn “Email đã xác minh”.
+
+### Nguồn và cập nhật danh mục địa chỉ
+
+Danh mục gốc theo Quyết định 19/2025/QĐ-TTg có 34 đơn vị cấp tỉnh và 3.321 đơn vị cấp xã. Đối chiếu danh sách văn bản của Cục Thống kê ngày 07/12/2026, gồm Nghị quyết 237/NQ-UBTVQH16 và 30/2026/QH16 về Đồng Nai, 36/2026/QH16 về Quảng Ninh, 388/NQ-UBTVQH16 và 39/2026/QH16 về Bắc Ninh. Mốc hiệu lực mới nhất hiển thị là 20/09/2026. [Quyết định 19/2025/QĐ-TTg](https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/7/19ttg.signed.pdf) · [Danh sách văn bản của Cục Thống kê](https://danhmuchanhchinh.nso.gov.vn/NghiDinh.aspx)
+
+Bản phân phối JSON của Địa Chỉ Việt ngày **05/11/2026**, theo văn bản đến **20/09/2026**, được rút gọn thành mã, tên và quan hệ tỉnh–xã trong `api/data/administrative-units.json`. Có đủ **34 tỉnh/thành và 3.321 xã/phường/đặc khu**. Mã tỉnh dài hai ký tự, mã xã dài năm ký tự. Máy chủ đọc bản kèm theo lúc khởi động. Khách tự nhập địa chỉ chi tiết và xác nhận địa chỉ kiểu cũ, kể cả trường hợp một địa bàn cũ tách thành nhiều xã. [Dữ liệu mở Địa Chỉ Việt](https://diachiviet.com/du-lieu-mo/) · [Giấy phép CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+Để cập nhật, kiểm tra nghị quyết và số lượng mới trên hai nguồn trên. Chạy một trong hai lệnh sau. Với bản có số lượng chính thức mới, cập nhật số lượng kỳ vọng trong script theo phiên bản nguồn trước khi nhập.
+
+```sh
+npm run import:addresses
+npm run import:addresses -- path/to/tinh.json path/to/xa.json
+```
+
+Lệnh kiểm tra phiên bản hai bảng, mã trùng, định dạng mã, tỉnh cha, tổng số và số xã từng tỉnh. Chỉ khi kiểm tra đạt mới thay thế toàn bộ bản cục bộ. Sau đó khởi động lại API dev hoặc dựng lại image API. Lần cài đặt thông thường đã có sẵn danh mục trong repo.
 
 ## Các bước chạy dự án trên Windows
 
@@ -164,5 +190,4 @@ Bỏ `-Benchmark` để chạy phần chức năng. Bộ nghiệm thu bao gồm 
 Frontend và Express dùng lockfile ở gốc. Gói Prisma/Redis có manifest riêng với phiên bản trực tiếp cố định. Môi trường phát triển bị chặn registry nên chưa tạo được lockfile phụ thuộc bắc cầu cho gói này. Sau lần build có mạng, tại thư mục gốc có thể lấy lockfile đã giải quyết bằng `docker compose cp api:/app/api/prisma/package-lock.json api/prisma/package-lock.json`. Dockerfile dùng `npm ci` khi file này có mặt.
 
 [Kịch bản bảo vệ 8 phút](docs/demo.md) · [Nhật ký và kết quả thực tế](docs/progress.md)
-#   A n _ N a m _ B o o k  
- 
+# An_Nam_Book

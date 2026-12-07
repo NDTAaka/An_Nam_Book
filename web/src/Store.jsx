@@ -151,7 +151,7 @@ function ProductInfo({ p, user, onChange, lookup }) {
     addId.current=null;
     sessionStorage.removeItem('checkout-'+user.id);
     onChange();
-    if (buyNow) go('/gio');
+    if (buyNow) go('/thanh-toan');
     return 'Đã thêm vào giỏ.';
   }
   return <>

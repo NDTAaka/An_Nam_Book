@@ -4,6 +4,7 @@
   "workspaces": ["api", "web"],
   "engines": { "node": ">=22.12.0" },
   "scripts": {
+    "import:addresses": "node scripts/import-addresses.mjs",
     "dev:api": "npm run dev --workspace api",
     "dev:web": "npm run dev --workspace web",
     "build": "npm run build --workspace web",

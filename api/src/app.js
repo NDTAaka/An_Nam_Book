@@ -8,6 +8,7 @@ import { recommendations } from './recommend.js';
 import { dateRange, summarize } from './metrics.js';
 
 import { installAuth, sessionUser } from './auth.js';
+import { installAccount } from './addresses.js';
 
 export const app = express();
 const api = express.Router();
@@ -50,6 +51,7 @@ api.get('/session', async (req, res) => {
   res.json({ user: req.user ? publicUser(req.user) : null });
 });
 installAuth(api);
+installAccount(api, customer);
 api.get('/categories', async (_req, res) => res.json(await db.category.findMany({ orderBy: { name: 'asc' } })));
 api.get('/products', async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 180),
@@ -103,11 +105,14 @@ for (const [method, mode] of [
   api[method]('/cart/:id', customer, async (req, res) => res.json(await changeCart(req, mode)));
 }
 api.post('/orders', customer, async (req, res) => res.json(await checkout(req)));
+api.get('/orders/request/:requestId', customer, async (req, res) => {
+  const order = await db.order.findUnique({ where: { userId_requestId: { userId: req.user.id, requestId: req.params.requestId } } });
+  res.json({ order });
+});
 api.get('/orders', customer, async (req, res) => res.json(await db.order.findMany({ where: { userId: req.user.id },
   orderBy: { createdAt: 'desc' } })));
 api.get('/orders/:id', customer, async (req, res) => {
-  const order = await db.order.findFirst({ where: { id: req.params.id, ...(req.user.role === 'admin' ? {} : { userId: req
-          .user.id }) }, include: withLines });
+  const order = await db.order.findFirst({ where: { id: req.params.id, userId: req.user.id }, include: withLines });
   if (!order) fail(404, 'Không tìm thấy đơn.');
   res.json(order);
 });
@@ -138,7 +143,9 @@ api.put('/admin/products/:id', async (req, res) => res.json(await db.product.upd
   data: await productData(req.body) })));
 api.get('/admin/orders', async (_req, res) => res.json(await db.order.findMany({ orderBy: { createdAt: 'desc' },
   include: { user: { select: { name: true } } } })));
-api.patch('/admin/orders/:id', async (req, res) => res.json(await transition(req, req.body.status)));
+api.get('/admin/orders/:id', async (req, res) => res.json(await db.order.findUniqueOrThrow({
+  where: { id: req.params.id }, include: withLines })));
+api.patch('/admin/orders/:id', async (req, res) => res.json(await transition(req, req.body.status, true)));
 api.get('/admin/report', async (req, res) => {
   let at;
   try { at = dateRange(req.query.from, req.query.to); } catch (e) { fail(400, e.message); }
@@ -157,5 +164,5 @@ app.use((err, _req, res, _next) => {
   if (status >= 500) console.error(err);
   const message = status >= 500 ? 'Dịch vụ tạm thời không sẵn sàng.' : err.code === 'P2002' ? 'Mã hoặc email đã tồn tại.' :
     err.code === 'P2025' ? 'Không tìm thấy dữ liệu.' : err.message;
-  res.status(status).json({ error: message });
+  res.status(status).json({ error: message, ...(err.cart ? { cart: err.cart } : {}) });
 });

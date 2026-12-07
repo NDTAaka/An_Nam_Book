@@ -20,4 +20,4 @@ export function number(value, min, max, label) {
   if (!Number.isSafeInteger(value) || value < min || value > max) fail(400, 'Không hợp lệ: ' + label);
   return value;
 }
-export const publicUser = ({ id, name, email, role }) => ({ id, name, email, role });
+export const publicUser = ({ id, name, email, emailVerified, role, phone }) => ({ id, name, email, emailVerified, role, phone });

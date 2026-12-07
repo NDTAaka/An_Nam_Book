@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { db } from '../prisma/store.js';
-import { fail, string, number } from './security.js';
+import { digest, fail, string, number } from './security.js';
+import { addAddress, destination, lockUser, ownedAddress, isCurrent } from './addresses.js';
 import { record } from './events.js';
 
 export const withLines = { items: { orderBy: { productId: 'asc' } } };
-async function lockUser(tx, id) {
-  await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${id} FOR UPDATE`;
-}
 export async function getCart(id, tx = db) {
   const items = await tx.cartItem.findMany({ where: { userId: id }, include: { product: true },
   orderBy: { productId: 'asc' } });
-  return { items, total: items.reduce((s, i) => s + i.product.price * i.quantity, 0) };
+  const total = items.reduce((s, i) => s + i.product.price * i.quantity, 0);
+  const quote = digest(JSON.stringify(items.map(({ productId, product, quantity }) =>
+    [productId, quantity, product.price, product.stock, product.visible])));
+  return { items, subtotal: total, shippingFee: 0, total, quote };
 }
 export async function changeCart(req, mode) {
   const userId = req.user.id,
@@ -50,36 +51,50 @@ export async function checkout(req) {
     const existing = await tx.order.findUnique({ where: { userId_requestId: { userId, requestId } },
     include: withLines });
     if (existing) return existing;
-    const recipient = string(req.body.recipient, 'tên người nhận', 100),
-      address = string(req.body.address, 'địa chỉ', 500);
-    const phone = string(req.body.phone, 'điện thoại', 15);
-    if (!/^\+?[0-9]{9,14}$/.test(phone)) fail(400, 'Điện thoại không hợp lệ.');
-    const cart = await tx.cartItem.findMany({ where: { userId }, orderBy: { productId: 'asc' } });
-    if (!cart.length) fail(409, 'Giỏ hàng đang trống.');
+    const saved = req.body.addressId ? await ownedAddress(tx, userId, req.body.addressId) : null;
+    let shipping;
+    if (saved && isCurrent(saved)) {
+      if (req.body.reviewedAddress !== JSON.stringify([saved.recipient, saved.phone, saved.address, saved.note]))
+        fail(409, 'Địa chỉ đã thay đổi. Hãy chọn lại địa chỉ trong sổ.');
+      shipping = saved;
+    } else {
+      shipping = destination(req.body.delivery);
+    }
+    // Keep the reviewed price, stock and visibility stable through the purchase.
+    await tx.$queryRaw`SELECT p.id FROM "Product" p JOIN "CartItem" c ON c."productId"=p.id
+      WHERE c."userId"=${userId} ORDER BY p.id FOR UPDATE OF p`;
+    const cart = await getCart(userId, tx);
+    if (cart.quote !== req.body.quote || !cart.items.length ||
+        cart.items.some(i => !i.product.visible || i.product.stock < i.quantity))
+      throw Object.assign(Error('Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi đặt.'), { status: 409, cart });
+    if (req.body.saveAddress === true && shipping !== saved) {
+      if (saved) await tx.address.update({ where: { id: saved.id }, data: shipping });
+      else await addAddress(tx, userId, shipping);
+    }
+    const { recipient, address, phone, note } = shipping;
     const items = [];
     // Giữ cùng thứ tự khóa sản phẩm khi hai giỏ có nhiều đầu sách trùng nhau.
-    for (const { productId, quantity } of cart) {
+    for (const { productId, quantity, product } of cart.items) {
       const changed = await tx.product.updateMany({ where: { id: productId, visible: true, stock: { gte: quantity } },
         data: { stock: { decrement: quantity } } });
       if (!changed.count) fail(409, 'Sách ' + productId + ' đã hết hoặc không đủ số lượng.');
-      const { name, price } = await tx.product.findUniqueOrThrow({ where: { id: productId } });
-      items.push({ productId, quantity, price, title: name });
+      items.push({ productId, quantity, price: product.price, title: product.name });
     }
     const total = items.reduce((s, i) => s + i.price * i.quantity, 0);
     number(total, 0, 2147483647, 'tổng đơn hàng');
-    const order = await tx.order.create({ data: { userId, requestId, recipient, address, phone, total,
+    const order = await tx.order.create({ data: { userId, requestId, recipient, address, phone, note, total,
         items: { create: items } }, include: withLines });
     await record(tx, req, { id: randomUUID(), type: 'purchase', orderId: order.id });
     await tx.cartItem.deleteMany({ where: { userId } });
     return order;
   }, { timeout: 15000 });
 }
-export async function transition(req, status) {
+export async function transition(req, status, manage = false) {
   const id = req.params.id;
   return db.$transaction(async tx => {
     await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id"=${id} FOR UPDATE`;
     const order = await tx.order.findUnique({ where: { id }, include: withLines });
-    if (!order || (req.user.role !== 'admin' && order.userId !== req.user.id)) fail(404, 'Không tìm thấy đơn.');
+    if (!order || (!manage && order.userId !== req.user.id)) fail(404, 'Không tìm thấy đơn.');
     if (status === order.status) return order;
     const allowed = { pending: ['cancelled', 'confirmed'], confirmed: ['completed'] };
     if (!allowed[order.status]?.includes(status)) fail(409, 'Chuyển trạng thái không hợp lệ.');

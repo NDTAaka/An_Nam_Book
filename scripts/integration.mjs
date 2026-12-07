@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { db, cache } from '../api/prisma/store.js';
 import { app } from '../api/src/app.js';
 import { client } from './http-client.mjs';
+import { accountChecks } from './account-checks.mjs';
 
 if (!/^\/bookstore_test_\d+$/.test(new URL(process.env.DATABASE_URL).pathname)) throw Error(
   'Chỉ chạy với database thử riêng bookstore_test_<số>.');
@@ -19,7 +20,8 @@ const product = id => db.product.findUniqueOrThrow({ where: { id } });
 const success = async promise => { const r = await promise;
   assert.ok(r.status >= 200 && r.status < 300, JSON.stringify(r)); return r.data; };
 const add = (who, id, quantity, eventId = randomUUID()) => success(who('/cart/' + id, 'POST', { quantity, eventId }));
-const order = () => ({ recipient: 'Khách thử', phone: '0900000000', address: 'Địa chỉ thử', requestId: randomUUID() });
+const order = async who => ({ delivery: { recipient: 'Khách thử', phone: '0900000000', detail: 'Thôn thử',
+  provinceCode: '01', wardCode: '00004' }, quote: (await success(who('/cart'))).quote, requestId: randomUUID() });
 try {
   assert.equal((await success(guest('/products'))).length, 10);
   await db.product.update({ where: { id: 'S001' }, data: { name: 'Tên mới từ PostgreSQL' } });
@@ -40,7 +42,7 @@ try {
   await success(a('/cart/S001', 'PUT', { quantity: 1 }));
   await add(b, 'S001', 1);
   await db.product.update({ where: { id: 'S001' }, data: { stock: 1 } });
-  const requests = [order(), order()];
+  const requests = await Promise.all([a,b].map(order));
   const results = await Promise.all([a, b].map((who, i) => who('/orders', 'POST', requests[i])));
   assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
   const w = results.findIndex(r => r.status === 200),
@@ -55,10 +57,10 @@ try {
   await add(loser, 'S002', 1);
   const stock2 = (await product('S002')).stock;
   await db.product.update({ where: { id: 'S002' }, data: { stock: 0 } });
-  assert.equal((await loser('/orders', 'POST', order())).status, 409);
+  assert.equal((await loser('/orders', 'POST', await order(loser))).status, 409);
   assert.equal((await product('S001')).stock, 1);
   await db.product.update({ where: { id: 'S002' }, data: { stock: stock2 } });
-  const req = order();
+  const req = await order(loser);
   const twins = await Promise.all([1, 2].map(() => success(loser('/orders', 'POST', req))));
   assert.equal(twins[0].id, twins[1].id);
   assert.equal(twins[0].items.length, 2);
@@ -96,7 +98,7 @@ try {
   await cache.disconnect();
   assert.ok((await success(a('/recommendations'))).items.length > 0);
   await add(a, 'S006', 1);
-  await success(a('/orders', 'POST', order()));
+  await success(a('/orders', 'POST', await order(a)));
   process.env.AI_URL = before;
   await seedReportCase(db);
   const report = await success(admin('/admin/report?from=2000-01-01&to=2000-01-02'));
@@ -105,6 +107,7 @@ try {
   assert.equal(empty.viewed, 0);
   assert.equal(empty.ctr, 0);
   assert.equal((await admin('/admin/report?from=sai&to=2000-01-01')).status, 400);
+  await accountChecks(db,a,b,success);
   await success(a('/logout', 'POST'));
   assert.equal((await a('/cart')).status, 401);
   console.log('PASS: danh mục, quyền, giỏ, tranh tồn, rollback, đặt/hủy lặp, sự kiện, cache, AI và fallback.');

@@ -12,7 +12,8 @@ assert.equal(rec.status,200);
 assert.equal(rec.data.version,'popular-v1');
 assert.ok(rec.data.items.length>0);
 assert.equal((await call('/cart/S008','POST',{quantity:1,eventId:randomUUID()})).status,200);
-const result=await call('/orders','POST',{requestId:randomUUID(),recipient:'Kiểm thử',phone:'0900000000',address:'Đơn thử khi dừng AI và Redis'});
+const result=await call('/orders','POST',{requestId:randomUUID(),quote:(await call('/cart')).data.quote,
+  delivery:{recipient:'Kiểm thử',phone:'0900000000',detail:'Đơn thử khi dừng AI và Redis',provinceCode:'01',wardCode:'00004'}});
 assert.equal(result.status,200);
 assert.equal(result.data.status,'pending');
 console.log('PASS · API trả baseline và tạo đơn khi hai container AI và Redis đã dừng.');

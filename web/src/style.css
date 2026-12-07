@@ -53,7 +53,7 @@ small { font-size: 12px }
 .bag::before { width: 14px; height: 13px; border: 1.5px solid; left: 3px; bottom: 1px }
 .bag::after { width: 7px; height: 7px; border: 1.5px solid; border-bottom: 0; border-radius: 8px 8px 0 0; left: 6.5px; top: 1px }
 .cart-count::before { content:'(' }.cart-count::after { content:')' }
-.menu-toggle { display: none }
+.menu-toggle { display: inline-flex; font-size: 20px; align-items: center; justify-content: center; min-width: 32px; min-height: 44px }
 .main-nav,.admin-nav,.account-menu { display: flex; gap: 40px; flex-wrap: wrap; padding-block: 12px 18px; font-size: 13px }
 .main-nav a { text-decoration: none; color: #292b28 }
 .main-nav a:hover,.main-nav [aria-current=page] { text-decoration: underline; color: var(--ink) }
@@ -154,6 +154,25 @@ blockquote { border-left: 1px solid var(--gold); margin: 0; padding-left: 28px; 
 .panel > p,.panel > ul,.panel > button,.panel .actions { margin-block: 12px }.narrow { max-width: 480px; margin-inline: auto }
 .notice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }.notice button { padding: 4px 12px; min-height: 32px }
 .list { padding: 0; list-style: none }.list li { border-bottom: 1px solid var(--line); padding: 14px 0 }.list small { display: block }
+.address-fields, .unit-select, .delivery-text { display: grid; gap: 12px; min-width: 0 }
+.address-fields { gap: 20px }.unit-select { grid-template-columns: repeat(2,minmax(0,1fr)) }
+.address-fields .columns { gap: 12px }.address-fields .notice { display: grid }
+.delivery-text { gap: 4px; overflow-wrap: anywhere }.delivery-text strong { font-size: 18px }
+.delivery-text p,.address-fields .notice p { white-space: pre-wrap }
+.address-card { position: relative }.default-address { display: inline-block; padding: 3px 10px; margin-bottom: 10px; background: var(--stage); color: var(--ink) }
+.check-line { display: flex; align-items: center; gap: 8px }.delivery .check-line input { width: 18px; height: 18px }
+.cart-books { list-style: none; padding: 0; border-top: 1px solid var(--line) }
+.cart-controls,.stepper,.totals div { display: flex; align-items: center; gap: 12px }
+.cart-controls { flex-wrap: wrap; margin-top: 14px }.cart-controls strong { margin-left: auto }
+.cart-controls .text-button { min-height: 44px; padding-inline: 8px; text-decoration: underline }
+.stepper { border: 1px solid var(--line); gap: 4px; background: white }
+.stepper button { min-width: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--ink); font-size: 19px }
+.stepper output { min-width: 24px; text-align: center }
+.totals { margin-block: 20px }.totals div { justify-content: space-between; margin-block: 8px }
+.grand-total { border-top: 1px solid var(--line); padding-top: 12px; font: 22px var(--serif) }
+.problem { color: #883b28; margin-block: 10px }.order-summary .problem ul { list-style: disc; padding-left: 18px }
+.order-summary > button { margin-block: 12px }.checkout-grid > * { min-width: 0 }
+@media(max-width: 600px) { .unit-select { grid-template-columns: 1fr }.address-card,.order-summary { padding: 18px } }
 .actions,.stats { align-items: center }.stats { justify-content: space-between }.stats strong { display: block; font: 32px var(--serif) }
 @media(max-width: 900px) {
   .masthead { gap: 24px }.header-tools { gap: 14px }.editorial-inner { gap: 32px }
