@@ -1,0 +1,43 @@
+# Overlay for compose.auth.yaml. The base supplies a temporary database and a TLS mailbox.
+services:
+  redis:
+    image: redis:7-alpine
+  ai:
+    image: nha-sach-ai
+    build: ../ai
+  mailbox:
+    ports: ["127.0.0.1::8025"]
+  api:
+    image: nha-sach-api
+    environment:
+      API_HOST: 0.0.0.0
+      DEMO_PASSWORD: journey-fixture-only
+      REDIS_URL: redis://redis:6379
+      AI_URL: http://ai:8000
+    volumes:
+      - ../api/src:/app/api/src:ro
+      - ../scripts:/app/scripts:ro
+    command:
+      - sh
+      - -ec
+      - |
+        openssl s_client -starttls smtp -connect mailbox:1025 </dev/null 2>/dev/null | openssl x509 > /tmp/qa.pem
+        export NODE_EXTRA_CA_CERTS=/tmp/qa.pem JWT_SECRET=$$(openssl rand -hex 32) OTP_SECRET=$$(openssl rand -hex 32)
+        npm --prefix api/prisma run migrate
+        node api/prisma/seed.js
+        exec node --watch api/src/server.js
+  web:
+    image: nha-sach-web
+    build:
+      context: ..
+      dockerfile: web/Dockerfile
+      target: dev
+    working_dir: /app/web
+    command: ["npm", "exec", "--offline", "--", "vite", "--host", "0.0.0.0"]
+    environment:
+      API_ORIGIN: http://api:3001
+      VITE_FS_POLLING: "1"
+    volumes:
+      - ../web/src:/app/web/src:ro
+    ports: ["127.0.0.1::5173"]
+    depends_on: [api]

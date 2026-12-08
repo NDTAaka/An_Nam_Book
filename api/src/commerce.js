@@ -35,8 +35,9 @@ export async function changeCart(req, mode) {
       if (mode === 'set' && !old) fail(404, 'Sách không có trong giỏ.');
       const product = await tx.product.findUnique({ where: { id: productId } });
       const next = quantity + (mode === 'add' ? (old?.quantity ?? 0) : 0);
-      if (!product?.visible || product.stock < next || next > 999) fail(409,
-      'Số lượng vượt quá tồn kho hoặc sách đã ẩn.');
+      if (!product?.visible) fail(409, 'Sách đã ngừng bán.');
+      if (product.stock < next || next > 999) fail(409,
+        product.name + ' · Số lượng tối đa trong giỏ là ' + Math.min(product.stock,999) + ' cuốn.');
       await tx.cartItem.upsert({ where: key, create: { userId, productId, quantity: next }, update: { quantity: next } });
       if (eventId) await record(tx, req, { id: eventId, type: 'add_to_cart', productId });
     }

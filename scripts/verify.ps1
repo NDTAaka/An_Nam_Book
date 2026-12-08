@@ -34,11 +34,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Không tạo được môi trường thử.' }
     # Cổng ngẫu nhiên để chạy song song với cửa hàng đang demo.
     $envFile = Join-Path $clean '.env'
-    $text = [IO.File]::ReadAllText($envFile).Replace('WEB_PORT=8080','WEB_PORT=0')
+    $text = [IO.File]::ReadAllText($envFile).Replace('DEV_WEB_PORT=5173','DEV_WEB_PORT=0')
     [IO.File]::WriteAllText($envFile,$text)
-    Compose up -d --build --wait
+    Compose up -d --build --wait api web
     function Await-Store {
-        $address = (Compose port web 80).Trim()
+        $address = (Compose port web 5173).Trim()
         for ($i=0; $i -lt 90; $i++) {
             try { $r = Invoke-RestMethod -TimeoutSec 3 "http://$address/api/categories"; return } catch { Start-Sleep -Seconds 1 }
         }

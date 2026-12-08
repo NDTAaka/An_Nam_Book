@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useEffect, useRef, useState } from 'react';
 import { Field } from './ui.jsx';
 
 export function draftAddress(user, row) {
@@ -10,17 +10,41 @@ function fold(text) {
   return text.toLocaleLowerCase('vi').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd').trim();
 }
 function UnitSelect({ label, options, value, change }) {
-  const [search, setSearch] = useState('');
-  const matches = options.filter(row => fold(row.name).includes(fold(search)));
-  return <div className="unit-select">
-    <Field type="search" label={'Tìm ' + label.toLocaleLowerCase('vi')} value={search}
-      placeholder="Gõ có dấu hoặc không dấu" onChange={e => setSearch(e.target.value)}/>
-    <label>{label}<select aria-label={label} required value={value} onChange={e => { change(e.target.value); setSearch(''); }}>
-      <option value="">Chọn {label.toLocaleLowerCase('vi')}</option>
-      {options.filter(row => row.code === value || matches.includes(row)).map(row =>
-        <option key={row.code} value={row.code}>{row.name}</option>)}
-    </select></label>
-    {search && !matches.length && <small role="status">Không tìm thấy kết quả.</small>}
+  const id = useId(), input = useRef(null);
+  const [open, setOpen] = useState(false), [typed, setTyped] = useState(''), [index, setIndex] = useState(-1);
+  const selected = options.find(row => row.code === value);
+  const needle = fold(typed);
+  const matches = options.filter(row => fold(row.name).includes(needle));
+  function choose(row) {
+    change(row.code); setTyped(''); setIndex(-1); setOpen(false);
+  }
+  useEffect(() => {
+    input.current.setCustomValidity(value ? '' : 'Vui lòng chọn ' + label.toLocaleLowerCase('vi') + ' từ danh sách.');
+  }, [value,label]);
+  useEffect(() => {
+    if (open && index >= 0) document.getElementById(id+'-'+index)?.scrollIntoView({block:'nearest'});
+  }, [open,index,id]);
+  return <div className="unit-picker">
+    <label htmlFor={id}>{label}</label>
+    <input id={id} ref={input} role="combobox" required autoComplete="off" aria-autocomplete="list"
+      aria-expanded={open} aria-controls={open ? id+'-list' : undefined}
+      aria-activedescendant={open && index >= 0 ? id+'-'+index : undefined} placeholder="Chọn hoặc gõ để tìm"
+      value={selected?.name ?? typed} onFocus={e => { setOpen(true); e.target.select(); }} onClick={() => setOpen(true)}
+      onBlur={() => { setOpen(false); setIndex(-1); }}
+      onChange={e => { setTyped(e.target.value); if (value) change(''); setIndex(-1); setOpen(true); }}
+      onKeyDown={e => {
+        if (e.key === 'Escape' && open) { e.preventDefault(); setOpen(false); setIndex(-1); }
+        if (e.key === 'Enter' && open && matches.length) { e.preventDefault(); choose(matches[Math.max(0,index)]); }
+        if (['ArrowDown','ArrowUp'].includes(e.key) && matches.length) {
+          e.preventDefault(); setOpen(true);
+          setIndex(i => e.key === 'ArrowDown' ? (i+1)%matches.length : (i <= 0 ? matches.length-1 : i-1));
+        }
+      }}/>
+    {open && <div className="unit-options" role="listbox" id={id+'-list'} aria-label={'Danh sách '+label.toLocaleLowerCase('vi')}>
+      {matches.map((row,i) => <div role="option" aria-selected={index===i || (index<0 && value===row.code)}
+        id={id+'-'+i} key={row.code} onMouseDown={e => e.preventDefault()} onClick={() => choose(row)}>{row.name}</div>)}
+      {!matches.length && <p role="status">Không tìm thấy kết quả.</p>}
+    </div>}
   </div>;
 }
 export function formattedAddress(draft, provinces) {
@@ -48,6 +72,7 @@ export function AddressForm({ draft, setDraft, directory, original }) {
     <Field label="Địa chỉ chi tiết" required maxLength={350} value={draft.detail} autoComplete="address-line1"
       placeholder="Số nhà, đường, ngõ/hẻm, tòa nhà hoặc thôn/ấp/bản" onChange={e => change('detail', e.target.value)}/>
     <label>Ghi chú giao hàng (tùy chọn)<textarea rows={2} maxLength={500} value={draft.note} onChange={e => change('note', e.target.value)}/></label>
+    {draft.detail && <p>Địa chỉ đầy đủ · {formattedAddress(draft, directory.provinces)}</p>}
     <small className="meta">Danh mục {directory.version} · <a href="https://diachiviet.com/du-lieu-mo/">Địa Chỉ Việt</a> · CC BY 4.0</small>
   </div>;
 }

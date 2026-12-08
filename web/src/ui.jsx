@@ -9,7 +9,7 @@ export async function api(path, method = 'GET', body) {
       ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal
         .timeout(20000) }); } catch { throw Error('Không thể kết nối với máy chủ. Vui lòng thử lại.'); }
   const data = await res.json().catch(() => null);
-  if (!res.ok || data === null) throw Object.assign(Error(data?.error || 'Máy chủ chưa sẵn sàng.'), { cart: data?.cart, status: res.status });
+  if (!res.ok || data === null) throw Object.assign(Error(data?.error || 'Máy chủ chưa sẵn sàng.'), { cart: data?.cart, status: res.status, retryAfter: data?.retryAfter });
   return data;
 }
 export function useLoad(path, revision = 0) {
@@ -25,7 +25,7 @@ export function useLoad(path, revision = 0) {
 export function Result({ state, children, empty = 'Chưa có dữ liệu.' }) {
   if (state.error) return <div className="notice" role="alert">
       {state.error}
-      <button onClick={state.retry}>Thử lại</button>
+      <button type="button" onClick={state.retry}>Thử lại</button>
     </div>;
   if (state.data === undefined) return <p role="status">Đang tải…</p>;
   if (empty !== null && Array.isArray(state.data) && !state.data.length) return <p className="notice">{empty}</p>;
@@ -52,6 +52,9 @@ export function Cover({ book }) {
     <img className="jacket-art" src={'/art/'+(artwork[book.categoryId] || 'literature')+'.png'} alt="" loading="lazy"/>
     <small>{book.category?.name || 'An Nam Sách'}</small>
   </div>;
+}
+export function recordSearchClick(productId) {
+  api('/events','POST',{eventId:crypto.randomUUID(), type:'search_click', productId}).catch(() => {});
 }
 export function Book({ book, onClick, rank }) {
   const discounted = book.listPrice > book.price;

@@ -1,5 +1,6 @@
 import { articleUrl, stories } from './Reading.jsx';
 import { newReleases } from './Shelves.jsx';
+import { DrumFace } from './DongSon.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { api, Book, Cover, go, money, QuickView, Result, useAction, useLoad } from './ui.jsx';
 
@@ -47,7 +48,7 @@ function RecommendationShelf({ rec, limit }) {
 }
 export function Recommendations({ revision }) {
   const rec = useLoad('/recommendations', revision);
-  return <><h1>Gợi ý cho bạn</h1><RecommendationShelf rec={rec}/></>;
+  return <><h1>Dành riêng cho bạn</h1><RecommendationShelf rec={rec}/></>;
 }
 export function Catalog() {
   const books = useLoad('/products');
@@ -58,7 +59,7 @@ export function Catalog() {
       <div className="hero-story"><p className="eyebrow">Không gian dành cho người yêu sách</p>
         <h1>Mỗi cuốn sách,<br/>một thế giới mới</h1>
         <p className="intro">Khám phá những câu chuyện tuyệt vời, những tri thức mới và tìm thấy cuốn sách dành riêng cho bạn.</p>
-        <div className="hero-actions"><a className="button" href="/danh-muc-sach">Khám phá tủ sách</a><a href="/gioi-thieu">Tìm hiểu về An Nam Sách ↗</a></div>
+        <div className="hero-actions"><a className="button" href="/danh-muc-sach">Khám phá tủ sách</a><a href="/gioi-thieu">Tìm hiểu về An Nam Sách ↗</a><DrumFace/></div>
         <div className="reader-note">01 — 06<i/>Một khởi đầu cho hành trình đọc</div>
       </div>
       <picture><source media="(max-width: 680px)" srcSet="/art/hero-mobile.png"/><img src="/art/hero.png" width="704" height="520" alt="Góc đọc sách bên cửa sổ đầy nắng"/></picture>
@@ -95,7 +96,7 @@ export function Catalog() {
     <section className="newsletter band"><div className="wrap">
       <div><h2>Một lá thư nhỏ, một thế giới mới</h2><p>Nhận gợi ý sách hay, chuyện đọc thú vị và ưu đãi dành riêng cho bạn.</p></div>
       <form onSubmit={e=>{e.preventDefault();const email=new FormData(e.currentTarget).get('email');
-        window.location.href='mailto:hello@booknest.vn?subject='+encodeURIComponent('Đăng ký thư sách')+'&body='+encodeURIComponent('Tôi muốn nhận thư sách tại '+email);}}>
+        window.location.href='mailto:AnNam@booknest.vn?subject='+encodeURIComponent('Đăng ký thư sách')+'&body='+encodeURIComponent('Tôi muốn nhận thư sách tại '+email);}}>
         <div><input aria-label="Địa chỉ email của bạn" type="email" name="email" placeholder="Địa chỉ email của bạn" required/><button>Đăng ký　↗</button></div>
         <small>Gửi yêu cầu đăng ký qua email.</small>
       </form>

@@ -16,7 +16,7 @@ const provinces = new Map(), codes = new Set();
 for (const row of provinceFile.dong) {
   assert.match(row.ma_tinh, /^\d{2}$/);
   assert.ok(row.ten_day_du && !provinces.has(row.ma_tinh));
-  provinces.set(row.ma_tinh, { code: row.ma_tinh, name: row.ten_day_du, wards: [] });
+  provinces.set(row.ma_tinh, { code: row.ma_tinh, name: row.ten_day_du, wardCount: row.so_don_vi_cap_xa, wards: [] });
 }
 for (const row of wardFile.dong) {
   assert.match(row.ma_xa, /^\d{5}$/);
@@ -30,7 +30,7 @@ for (const row of provinceFile.dong) assert.equal(provinces.get(row.ma_tinh).war
 const directory = new URL('../api/data/', import.meta.url);
 await mkdir(directory, { recursive: true });
 const tmp = new URL(randomUUID() + '.tmp', directory);
-await writeFile(tmp, JSON.stringify({ source: provinceFile.nguon, license: provinceFile.giay_phep,
+await writeFile(tmp, JSON.stringify({ source: provinceFile.nguon, officialSource: 'https://danhmuchanhchinh.nso.gov.vn/NghiDinh.aspx', license: provinceFile.giay_phep,
   version: provinceFile.ngay, effectiveThrough: provinceFile.du_lieu_den, provinces: [...provinces.values()] }, null, 2) + '\n');
 await rename(tmp, new URL('administrative-units.json', directory));
 console.log(provinceFile.ngay, provinces.size, 'tỉnh/thành,', codes.size, 'đơn vị cấp xã.');

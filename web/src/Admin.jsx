@@ -1,5 +1,44 @@
 import React, { useState } from 'react';
 import { api, date, Field, money, Result, useAction, useLoad } from './ui.jsx';
+import { stories, articleUrl } from './Reading.jsx';
+import { Orders } from './Orders.jsx';
+
+const sections = [
+  ['','Tổng quan'],['sach','Quản lý sách'],['don','Đơn hàng'],['khach-hang','Khách hàng'],
+  ['danh-gia','Đánh giá'],['bai-viet','Bài viết'],['bao-cao','Phân tích hành vi và hiệu quả gợi ý'],
+];
+export function AdminNav({ path }) {
+  return <nav className="admin-nav wrap" aria-label="Quản trị">{sections.map(([id,label]) => {
+    const href = '/quan-tri' + (id ? '/' + id : '');
+    return <a key={href} href={href} aria-current={path===href ? 'page' : undefined}>{label}</a>;
+  })}</nav>;
+}
+function Overview() {
+  const state = useLoad('/admin/overview');
+  return <><h1>Tổng quan</h1><Result state={state}>{r => <div className="stats">
+    <a href="/quan-tri/don"><strong>{r.pending}</strong> đơn chờ xác nhận</a>
+    <a href="/quan-tri/sach"><strong>{r.products}</strong> đầu sách</a>
+    <a href="/quan-tri/khach-hang"><strong>{r.customers}</strong> khách hàng</a>
+  </div>}</Result></>;
+}
+function Customers() {
+  const state = useLoad('/admin/customers');
+  return <><h1>Khách hàng</h1><Result state={state}>{rows => <ul className="list">{rows.map(row =>
+    <li key={row.id}>{row.name} · {row.email}<small>{row._count.orders} đơn hàng</small></li>)}</ul>}</Result></>;
+}
+export function Administration({ section }) {
+  switch(section) {
+    case undefined: return <Overview/>;
+    case 'sach': return <Books/>;
+    case 'don': return <Orders admin/>;
+    case 'khach-hang': return <Customers/>;
+    case 'bao-cao': return <Report/>;
+    case 'bai-viet': return <><h1>Bài viết</h1><ul className="list">{stories.map(story =>
+      <li key={story.slug}><a href={articleUrl(story)}>{story.title}</a><small>{story.tag} · {story.date}</small></li>)}</ul></>;
+    case 'danh-gia': return <><h1>Đánh giá</h1><p>Cửa hàng chưa thu thập đánh giá từ khách. Các đánh giá trên trang Nhà Giả Kim là nội dung minh họa.</p></>;
+    default: return <p>Không tìm thấy mục quản trị.</p>;
+  }
+}
 
 function Edit({ book, categories, saved }) {
   const action = useAction();
@@ -82,7 +121,9 @@ export function Report() {
           </section>
           <section className="panel">
             <h2>Nhấp gợi ý · {percent(r.ctr)}</h2>
+            <p>Lượt nhấp sách được đề xuất trong kỳ · {r.recommendationClicks}</p>
             <p>{r.clicked} trong {r.impressions} lượt hiển thị có ít nhất một lần nhấp.</p>
+            <p>Lượt chọn sách từ tìm kiếm · {r.searchClicks}</p>
           </section>
           <section>
             <h2>Sách được xem nhiều</h2>

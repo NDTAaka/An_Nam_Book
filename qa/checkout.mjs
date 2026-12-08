@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
 
-export async function checkoutFlow(buyer, host) {
+export async function checkoutFlow(buyer, host, email = 'ban2@demo.test') {
   const mark = randomUUID().slice(0,8), rural = 'Thôn Đồng Mới ' + mark;
   const click = name => buyer.getByRole('button', { name, exact: true }).click();
   const link = name => buyer.getByRole('link', { name, exact: true }).click();
@@ -11,28 +11,32 @@ export async function checkoutFlow(buyer, host) {
   const addresses = () => buyer.goto(host+'/tai-khoan?muc=dia-chi');
   const card = name => buyer.locator('.address-card').filter({ hasText: name });
   await buyer.goto(host+'/');
-  await link('Tài khoản');
-  await buyer.waitForURL(/\/dang-nhap\?next=/);
-  await field('Email').fill('ban2@demo.test');
+  await buyer.getByRole('button',{name:'Tài khoản',exact:true}).hover();
+  await link('Đăng nhập');
+  await buyer.waitForURL('**/dang-nhap');
+  await field('Email').fill(email);
   await field('Mật khẩu').fill(process.env.DEMO_PASSWORD);
   await click('Đăng nhập');
-  await buyer.waitForURL('**/tai-khoan');
+  await buyer.waitForURL(host+'/');
+  await buyer.goto(host+'/tai-khoan');
   assert.ok(await buyer.getByLabel(/^Email/).getAttribute('readonly') !== null);
   await field('Số điện thoại').fill('0900000000');
-  await click('Lưu thông tin');
+  await click('Lưu thay đổi');
   await buyer.getByText('Đã lưu thông tin cá nhân.').waitFor();
   await link('Sổ địa chỉ');
   for (const [suffix, detail] of [['A','Ngõ 12 ' + mark],['B',rural]]) {
     await click('Thêm địa chỉ mới');
     await field('Tên người nhận').fill('Bạn đọc ' + suffix + mark);
-    await field('Tìm tỉnh/thành phố').fill('ha noi');
-    await field('Tỉnh/thành phố').selectOption('01');
-    await field('Tìm xã/phường/đặc khu').fill('ba dinh');
-    await field('Xã/phường/đặc khu').selectOption('00004');
+    await field('Tỉnh/thành phố').fill('ha noi');
+    await field('Tỉnh/thành phố').press('Enter');
+    await field('Xã/phường/đặc khu').fill('ba dinh');
+    await field('Xã/phường/đặc khu').press('Enter');
     if (suffix === 'B') {
-      await field('Tỉnh/thành phố').selectOption('04');
+      await field('Tỉnh/thành phố').fill('cao bang');
+      await field('Tỉnh/thành phố').press('Enter');
       assert.equal(await field('Xã/phường/đặc khu').inputValue(), '');
-      await field('Xã/phường/đặc khu').selectOption({ index: 1 });
+      await field('Xã/phường/đặc khu').click();
+      await field('Xã/phường/đặc khu').press('Enter');
     }
     await field('Địa chỉ chi tiết').fill(detail);
     await click('Lưu địa chỉ'); await card(detail).waitFor();
@@ -44,7 +48,7 @@ export async function checkoutFlow(buyer, host) {
   await buyer.getByText('Đã thêm vào giỏ.').waitFor();
   await link('Giỏ hàng');
   await buyer.getByRole('button',{ name:/Tăng số lượng/ }).click();
-  await buyer.getByText('2', {exact:true}).first().waitFor();
+  await buyer.waitForFunction(() => document.querySelector('.stepper output')?.textContent === '2');
   await buyer.reload();
   assert.equal(await buyer.locator('.stepper output').innerText(), '2');
   await buyer.setViewportSize({width:390,height:844});
@@ -108,7 +112,7 @@ export async function checkoutFlow(buyer, host) {
   await buyer.getByText(rural,{exact:false}).waitFor({state:'detached'});
   await card('Địa chỉ sau khi mua '+mark).getByRole('button',{name:'Xóa'}).click();
   await card('Địa chỉ sau khi mua '+mark).waitFor({state:'detached'});
-  await link('Đơn mua');
+  await buyer.locator('.account-sidebar').getByRole('link',{name:'Đơn hàng của tôi'}).click();
   await link(orderUrl.split('/').pop());
   await buyer.getByText(new RegExp('Ngõ 12 '+mark)).waitFor();
   assert.doesNotMatch(await buyer.locator('main').innerText(), /Địa chỉ sau khi mua/);
@@ -116,6 +120,6 @@ export async function checkoutFlow(buyer, host) {
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const browser = await chromium.launch();
-  try { await checkoutFlow(await browser.newPage({locale:'vi-VN'}), 'http://127.0.0.1'); }
+  try { await checkoutFlow(await browser.newPage({locale:'vi-VN'}), 'http://127.0.0.1:5173'); }
   finally { await browser.close(); }
 }

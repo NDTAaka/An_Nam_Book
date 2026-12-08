@@ -31,6 +31,8 @@ model User {
   emailVerified Boolean @default(false)
   passwordHash String
   phone String?
+  gender String?
+  birthDate DateTime? @db.Date
   addresses Address[]
   name String
   role String @default("customer")

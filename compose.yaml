@@ -28,6 +28,15 @@ services:
       timeout: 3s
       retries: 20
   api:
+    profiles: ["app", "qa"]
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./api/src
+          target: /app/api/src
+        - action: sync+restart
+          path: ./api/data
+          target: /app/api/data
     restart: on-failure:3
     build:
       context: .
@@ -59,11 +68,23 @@ services:
       timeout: 4s
       retries: 30
   web:
+    profiles: ["app", "qa"]
     build:
       context: .
       dockerfile: web/Dockerfile
+      target: dev
+    working_dir: /app/web
+    command: ["npm", "exec", "--offline", "--", "vite", "--host", "0.0.0.0"]
+    environment:
+      API_ORIGIN: http://api:3001
+      VITE_FS_POLLING: "1"
+    volumes:
+      - ./web/src:/app/web/src:ro
+      - ./web/public:/app/web/public:ro
+      - ./web/index.html:/app/web/index.html:ro
+      - ./web/vite.config.js:/app/web/vite.config.js:ro
     ports:
-      - "127.0.0.1:${WEB_PORT:-8080}:80"
+      - "127.0.0.1:${DEV_WEB_PORT:-5173}:5173"
     depends_on:
       - api
   browser-test:

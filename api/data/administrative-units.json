@@ -1,5 +1,6 @@
 {
   "source": "https://diachiviet.com/du-lieu-mo/",
+  "officialSource": "https://danhmuchanhchinh.nso.gov.vn/NghiDinh.aspx",
   "license": "CC BY 4.0",
   "version": "2026-11-05",
   "effectiveThrough": "20/09/2026",
@@ -7,6 +8,7 @@
     {
       "code": "01",
       "name": "Thành phố Hà Nội",
+      "wardCount": 126,
       "wards": [
         {
           "code": "00004",
@@ -517,6 +519,7 @@
     {
       "code": "04",
       "name": "Tỉnh Cao Bằng",
+      "wardCount": 56,
       "wards": [
         {
           "code": "01273",
@@ -747,6 +750,7 @@
     {
       "code": "08",
       "name": "Tỉnh Tuyên Quang",
+      "wardCount": 124,
       "wards": [
         {
           "code": "00691",
@@ -1249,6 +1253,7 @@
     {
       "code": "11",
       "name": "Tỉnh Điện Biên",
+      "wardCount": 45,
       "wards": [
         {
           "code": "03127",
@@ -1435,6 +1440,7 @@
     {
       "code": "12",
       "name": "Tỉnh Lai Châu",
+      "wardCount": 38,
       "wards": [
         {
           "code": "03388",
@@ -1593,6 +1599,7 @@
     {
       "code": "14",
       "name": "Tỉnh Sơn La",
+      "wardCount": 75,
       "wards": [
         {
           "code": "03646",
@@ -1899,6 +1906,7 @@
     {
       "code": "15",
       "name": "Tỉnh Lào Cai",
+      "wardCount": 99,
       "wards": [
         {
           "code": "02647",
@@ -2301,6 +2309,7 @@
     {
       "code": "19",
       "name": "Tỉnh Thái Nguyên",
+      "wardCount": 92,
       "wards": [
         {
           "code": "01840",
@@ -2675,6 +2684,7 @@
     {
       "code": "20",
       "name": "Tỉnh Lạng Sơn",
+      "wardCount": 65,
       "wards": [
         {
           "code": "05977",
@@ -2941,6 +2951,7 @@
     {
       "code": "22",
       "name": "Thành phố Quảng Ninh",
+      "wardCount": 54,
       "wards": [
         {
           "code": "06652",
@@ -3163,6 +3174,7 @@
     {
       "code": "24",
       "name": "Thành phố Bắc Ninh",
+      "wardCount": 99,
       "wards": [
         {
           "code": "07210",
@@ -3565,6 +3577,7 @@
     {
       "code": "25",
       "name": "Tỉnh Phú Thọ",
+      "wardCount": 148,
       "wards": [
         {
           "code": "04792",
@@ -4163,6 +4176,7 @@
     {
       "code": "31",
       "name": "Thành phố Hải Phòng",
+      "wardCount": 114,
       "wards": [
         {
           "code": "10507",
@@ -4625,6 +4639,7 @@
     {
       "code": "33",
       "name": "Tỉnh Hưng Yên",
+      "wardCount": 104,
       "wards": [
         {
           "code": "11953",
@@ -5047,6 +5062,7 @@
     {
       "code": "37",
       "name": "Tỉnh Ninh Bình",
+      "wardCount": 129,
       "wards": [
         {
           "code": "13285",
@@ -5569,6 +5585,7 @@
     {
       "code": "38",
       "name": "Tỉnh Thanh Hóa",
+      "wardCount": 166,
       "wards": [
         {
           "code": "14758",
@@ -6239,6 +6256,7 @@
     {
       "code": "40",
       "name": "Tỉnh Nghệ An",
+      "wardCount": 130,
       "wards": [
         {
           "code": "16681",
@@ -6765,6 +6783,7 @@
     {
       "code": "42",
       "name": "Tỉnh Hà Tĩnh",
+      "wardCount": 69,
       "wards": [
         {
           "code": "18073",
@@ -7047,6 +7066,7 @@
     {
       "code": "44",
       "name": "Tỉnh Quảng Trị",
+      "wardCount": 78,
       "wards": [
         {
           "code": "18859",
@@ -7365,6 +7385,7 @@
     {
       "code": "46",
       "name": "Thành phố Huế",
+      "wardCount": 40,
       "wards": [
         {
           "code": "19753",
@@ -7531,6 +7552,7 @@
     {
       "code": "48",
       "name": "Thành phố Đà Nẵng",
+      "wardCount": 94,
       "wards": [
         {
           "code": "20194",
@@ -7913,6 +7935,7 @@
     {
       "code": "51",
       "name": "Tỉnh Quảng Ngãi",
+      "wardCount": 96,
       "wards": [
         {
           "code": "21025",
@@ -8303,6 +8326,7 @@
     {
       "code": "52",
       "name": "Tỉnh Gia Lai",
+      "wardCount": 135,
       "wards": [
         {
           "code": "21553",
@@ -8849,6 +8873,7 @@
     {
       "code": "56",
       "name": "Tỉnh Khánh Hòa",
+      "wardCount": 65,
       "wards": [
         {
           "code": "22333",
@@ -9115,6 +9140,7 @@
     {
       "code": "66",
       "name": "Tỉnh Đắk Lắk",
+      "wardCount": 102,
       "wards": [
         {
           "code": "22015",
@@ -9529,6 +9555,7 @@
     {
       "code": "68",
       "name": "Tỉnh Lâm Đồng",
+      "wardCount": 124,
       "wards": [
         {
           "code": "22918",
@@ -10031,6 +10058,7 @@
     {
       "code": "75",
       "name": "Thành phố Đồng Nai",
+      "wardCount": 95,
       "wards": [
         {
           "code": "25195",
@@ -10417,6 +10445,7 @@
     {
       "code": "79",
       "name": "Thành phố Hồ Chí Minh",
+      "wardCount": 168,
       "wards": [
         {
           "code": "25747",
@@ -11095,6 +11124,7 @@
     {
       "code": "80",
       "name": "Tỉnh Tây Ninh",
+      "wardCount": 96,
       "wards": [
         {
           "code": "25459",
@@ -11485,6 +11515,7 @@
     {
       "code": "82",
       "name": "Tỉnh Đồng Tháp",
+      "wardCount": 102,
       "wards": [
         {
           "code": "28249",
@@ -11899,6 +11930,7 @@
     {
       "code": "86",
       "name": "Tỉnh Vĩnh Long",
+      "wardCount": 124,
       "wards": [
         {
           "code": "28756",
@@ -12401,6 +12433,7 @@
     {
       "code": "91",
       "name": "Tỉnh An Giang",
+      "wardCount": 102,
       "wards": [
         {
           "code": "30292",
@@ -12815,6 +12848,7 @@
     {
       "code": "92",
       "name": "Thành phố Cần Thơ",
+      "wardCount": 103,
       "wards": [
         {
           "code": "31120",
@@ -13233,6 +13267,7 @@
     {
       "code": "96",
       "name": "Tỉnh Cà Mau",
+      "wardCount": 64,
       "wards": [
         {
           "code": "31825",

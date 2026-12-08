@@ -2,9 +2,14 @@ import { randomBytes, randomInt, randomUUID, createHmac, timingSafeEqual } from 
 import jwt from 'jsonwebtoken';
 import nodemailer from 'nodemailer';
 import { db } from '../prisma/store.js';
+import { addAddress, destination, profileData } from './addresses.js';
 import { digest, fail, hashPassword, matches, publicUser, string } from './security.js';
 
 const minute = 60000;
+function rateLimit(expiresAt) {
+  const retryAfter = Math.max(1, Math.ceil((expiresAt - Date.now()) / 1000));
+  throw Object.assign(Error('Đã đạt giới hạn yêu cầu. Vui lòng thử lại sau ' + retryAfter + ' giây.'), { status: 429, retryAfter });
+}
 const issuer = 'an-nam-sach';
 const audience = 'an-nam-sach-web';
 function secret(name) {
@@ -42,19 +47,19 @@ export async function sessionUser(token) {
 async function quota(action, email, ip, emailLimit, ipLimit) {
   const now = new Date();
   const keys = [[action + ':ip:' + digest(ip), ipLimit], [action + ':email:' + digest(email), emailLimit]];
-  const allowed = await db.$transaction(async tx => {
+  const limitedUntil = await db.$transaction(async tx => {
     for (const [key, limit] of keys) {
       const [row] = await tx.$queryRaw`INSERT INTO "AuthQuota" ("key","count","expiresAt")
         VALUES (${key}, 1, ${new Date(+now + 60 * minute)})
         ON CONFLICT ("key") DO UPDATE SET
           "count" = CASE WHEN "AuthQuota"."expiresAt" <= ${now} THEN 1 ELSE LEAST("AuthQuota"."count" + 1, ${limit+1}::int) END,
           "expiresAt" = CASE WHEN "AuthQuota"."expiresAt" <= ${now} THEN EXCLUDED."expiresAt" ELSE "AuthQuota"."expiresAt" END
-        RETURNING "count"`;
-      if (row.count > limit) return false;
+        RETURNING "count","expiresAt"`;
+      if (row.count > limit) return row.expiresAt;
     }
-    return true;
+    return null;
   });
-  if (!allowed) fail(429, 'Quá nhiều yêu cầu. Vui lòng thử lại sau.');
+  if (limitedUntil) rateLimit(limitedUntil);
 }
 
 function mailTransport() {
@@ -85,7 +90,7 @@ export function installAuth(api) {
       await lockEmail(tx, email);
       const now = new Date();
       const old = await tx.emailChallenge.findUnique({ where });
-      if (old && +now - old.sentAt < minute) fail(429, 'Vui lòng chờ 60 giây trước khi gửi lại.');
+      if (old && +now - old.sentAt < minute) rateLimit(+old.sentAt + minute);
       const user = await tx.user.findUnique({ where: { email }, select: { id: true } });
       if (purpose === 'register' && user) fail(409, 'Email đã được đăng ký.');
       const eligible = purpose === 'register' || !!user;
@@ -100,13 +105,13 @@ export function installAuth(api) {
       if (purpose === 'reset') {
         // Report a service-wide outage uniformly, regardless of account existence.
         await transport.verify();
-        res.json({ message: generic });
+        res.json({ message: generic, retryAfter: 60 });
       }
       if (shouldSend) await sendCode(transport, email, purpose, code);
-      if (purpose === 'register') res.json({ message: 'Đã gửi mã xác minh đến email của bạn.' });
+      if (purpose === 'register') res.json({ message: 'Đã gửi mã xác minh đến email của bạn.', retryAfter: 60 });
     } catch {
       await db.emailChallenge.updateMany({ where: { email, purpose, codeMac }, data: { codeMac: null } });
-      if (!res.headersSent) res.status(503).json({ error: purpose === 'reset' ? generic + '. ' + failure : failure });
+      if (!res.headersSent) res.status(503).json({ error: purpose === 'reset' ? generic + '. ' + failure : failure, retryAfter: 60 });
       else console.warn('SMTP không chuyển được thư đặt lại mật khẩu.');
     }
   });
@@ -148,7 +153,11 @@ export function installAuth(api) {
         if (!used.count) fail(400, 'Xác minh đã hết hiệu lực. Vui lòng yêu cầu mã mới.');
         const passwordHash = await hashPassword(password);
         if (purpose === 'register') {
-          await tx.user.create({ data: { email, emailVerified: true, passwordHash, role: 'customer', name: string(req.body.name, 'họ tên') } });
+          const profile = profileData(req.body);
+          if (!profile.phone) fail(400, 'Cần nhập số điện thoại.');
+          const shipping = destination(req.body.delivery);
+          const user = await tx.user.create({ data: { email, emailVerified: true, passwordHash, role: 'customer', ...profile } });
+          await addAddress(tx, user.id, shipping);
         } else {
           const user = await tx.user.update({ where: { email }, data: { passwordHash, emailVerified: true } });
           await tx.loginSession.deleteMany({ where: { userId: user.id } });
@@ -157,6 +166,20 @@ export function installAuth(api) {
       res.json({ ok: true });
     });
   }
+  api.post('/profile/password', async (req, res) => {
+    if (!req.user) fail(401, 'Vui lòng đăng nhập.');
+    const current = string(req.body.currentPassword, 'mật khẩu hiện tại', 256);
+    const next = string(req.body.password, 'mật khẩu mới', 256);
+    if (next.length < 10 || next !== req.body.confirmation) fail(400, 'Kiểm tra độ dài và xác nhận mật khẩu mới.');
+    await db.$transaction(async tx => {
+      await lockEmail(tx, req.user.email);
+      const user = await tx.user.findUniqueOrThrow({ where: { id: req.user.id } });
+      if (!await matches(current, user.passwordHash)) fail(400, 'Mật khẩu hiện tại chưa đúng.');
+      await tx.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(next) } });
+      await tx.loginSession.deleteMany({ where: { userId: user.id } });
+    });
+    res.clearCookie('session', cookies(req)).json({ ok: true });
+  });
   api.post('/login', async (req, res) => {
     const email = address(req.body), password = string(req.body.password, 'mật khẩu', 256);
     const result = await db.$transaction(async tx => {

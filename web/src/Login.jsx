@@ -1,8 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { api, Field, go, useAction } from './ui.jsx';
+import { AddressForm, draftAddress } from './AddressForm.jsx';
+import { ProfileFields } from './ProfileFields.jsx';
+import { api, Field, go, Result, useLoad, useAction } from './ui.jsx';
 
+function RegistrationFields({ email, delivery, setDelivery }) {
+  const directory = useLoad('/address-directory');
+  return <>
+    <Field label="Email đã xác minh" value={email} readOnly/>
+    <div className="registration-profile" onBlur={e => {
+      const {name, value} = e.target;
+      const key = name === 'name' ? 'recipient' : name === 'phone' ? 'phone' : null;
+      if (key && !delivery[key]) setDelivery(prev => ({...prev,[key]:value}));
+    }}><ProfileFields/></div>
+    <h2>Địa chỉ giao hàng</h2>
+    <Result state={directory}>{data => <AddressForm directory={data} draft={delivery} setDraft={setDelivery}/>}</Result>
+  </>;
+}
 export default function Login({ mode, next, onUser, completed }) {
   const [step, setStep] = useState('email');
+  const [delivery, setDelivery] = useState(() => draftAddress({name:''}));
   const [email, setEmail] = useState('');
   const [ticket, setTicket] = useState('');
   const [code, setCode] = useState('');
@@ -17,9 +33,13 @@ export default function Login({ mode, next, onUser, completed }) {
     return () => clearTimeout(timer);
   }, [seconds, until]);
   async function send() {
-    const result = await api('/auth/' + mode + '/otp', 'POST', { email });
-    const time = Date.now();
-    setNow(time); setUntil(time + 60000); setCode(''); setTicket(''); setStep('code');
+    function cooldown(seconds) {
+      const time = Date.now(); setNow(time); setUntil(time + seconds*1000);
+    }
+    let result;
+    try { result = await api('/auth/' + mode + '/otp', 'POST', { email }); }
+    catch (error) { if (error.retryAfter) cooldown(error.retryAfter); throw error; }
+    cooldown(result.retryAfter); setCode(''); setTicket(''); setStep('code');
     return mode === 'reset' ? '' : result.message;
   }
   async function submit(data) {
@@ -31,7 +51,7 @@ export default function Login({ mode, next, onUser, completed }) {
       const result = await api('/auth/' + mode + '/verify', 'POST', { email, code });
       setCode(''); setTicket(result.ticket); setStep('password');
     } else {
-      await api(register ? '/register' : '/reset-password', 'POST', { ...data, email, ticket });
+      await api(register ? '/register' : '/reset-password', 'POST', { ...data, email, ticket, ...(register ? {delivery} : {}) });
       onUser(); go('/dang-nhap?' + new URLSearchParams({ 'hoan-tat': mode, next }));
     }
   }
@@ -40,7 +60,7 @@ export default function Login({ mode, next, onUser, completed }) {
     <h1>{heading}</h1>
     {login && completed === 'reset' && <p role="status">Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.</p>}
     {login && completed === 'register' && <p role="status">Đã tạo tài khoản. Bạn có thể đăng nhập.</p>}
-    {!login && step !== 'email' && <p>Email xác minh · <strong>{email}</strong></p>}
+    {!login && step === 'code' && <p>Email xác minh · <strong>{email}</strong></p>}
     {mode === 'reset' && step !== 'password' && <p>Nếu email đã đăng ký, bạn sẽ nhận được mã xác minh. Nếu chưa thấy thư, hãy kiểm tra thư rác hoặc gửi lại sau 60 giây.</p>}
     <form key={step} onSubmit={event => {
       event.preventDefault();
@@ -48,14 +68,14 @@ export default function Login({ mode, next, onUser, completed }) {
       action.run(() => submit(data));
     }}>
       {(login || step === 'email') && <Field label="Email" name="email" type="email" autoComplete="email"
-        value={email} onChange={e=>setEmail(e.target.value)} required/>}
+        value={email} onChange={e=>{setEmail(e.target.value);setUntil(0);}} required/>}
       {!login && step === 'code' && <Field label="Mã xác minh gồm 6 chữ số" name="code" inputMode="numeric"
         autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e=>setCode(e.target.value)} required/>}
-      {step === 'password' && register && <Field label="Họ tên" name="name" autoComplete="name" required/>}
+      {step === 'password' && register && <RegistrationFields email={email} delivery={delivery} setDelivery={setDelivery}/>}
       {(login || step === 'password') && <Field label={login ? 'Mật khẩu' : 'Mật khẩu mới (ít nhất 10 ký tự)'}
         name="password" type="password" minLength={login ? undefined : 10} maxLength={256}
         autoComplete={login ? 'current-password' : 'new-password'} required/>}
-      <button disabled={action.busy}>{login ? heading : step === 'email' ? 'Gửi mã xác minh' :
+      <button disabled={action.busy || (!login && step === 'email' && seconds > 0)}>{seconds && !login && step === 'email' ? 'Gửi lại sau ' + seconds + ' giây' : login ? heading : step === 'email' ? 'Gửi mã xác minh' :
         step === 'code' ? 'Xác minh' : register ? 'Hoàn tất đăng ký' : 'Đổi mật khẩu'}</button>
     </form>
     <p role="status">{action.message}</p>

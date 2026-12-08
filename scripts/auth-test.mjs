@@ -62,8 +62,10 @@ try {
   const replies = await Promise.all([verify('register', code), verify('register', code)]);
   assert.deepEqual(replies.map(r=>r.status).sort(), [200,400]);
   const ticket = replies.find(r=>r.status === 200).data.ticket;
-  const fields = { email, password, ticket, name: 'Bạn đọc', role: 'admin' };
+  const fields = { email, password, ticket, name: 'Bạn đọc', role: 'admin', phone:'+84900000000', birthDate:'2000-02-29', gender:'',
+    delivery:{recipient:'Bạn đọc',phone:'0900000000',provinceCode:'01',wardCode:'00004',detail:'Ngõ 12'} };
   assert.equal((await browser('/reset-password','POST',fields)).status, 400);
+  assert.equal((await browser('/register','POST',{...fields,birthDate:'2001-02-29'})).status,400);
   assert.equal((await browser('/register','POST',fields)).status, 200);
   assert.equal((await browser('/register','POST',fields)).status, 400);
   assert.equal((await login(browser,password)).data.role, 'customer');
@@ -80,7 +82,7 @@ try {
   assert.deepEqual((await browser('/orders')).data, []);
   const firstReset = await delivered('reset');
   const unknown = await browser('/auth/reset/otp','POST',{email:randomUUID()+'@example.test'});
-  assert.deepEqual(unknown, { status: 200, data: { message: 'Nếu email đã đăng ký, bạn sẽ nhận được mã xác minh' } });
+  assert.deepEqual(unknown, { status: 200, data: { message: 'Nếu email đã đăng ký, bạn sẽ nhận được mã xác minh', retryAfter:60 } });
   await change('reset', { sentAt: new Date(Date.now()-61000) });
   const reset = await delivered('reset');
   if (firstReset !== reset) assert.equal((await verify('reset',firstReset)).status, 400);
@@ -92,6 +94,13 @@ try {
   for (const who of [browser, other]) assert.equal((await who('/orders')).status,401);
   assert.equal((await login(browser,password)).status,401);
   assert.equal((await login(browser,newPassword)).status,200);
+  assert.equal((await login(other,newPassword)).status,200);
+  const replacement = randomBytes(20).toString('hex');
+  const passwords = {currentPassword:newPassword,password:replacement,confirmation:replacement};
+  assert.equal((await browser('/profile/password','POST',{...passwords,confirmation:'khác'})).status,400);
+  assert.equal((await browser('/profile/password','POST',passwords)).status,200);
+  assert.equal((await other('/orders')).status,401);
+  assert.equal((await login(browser,replacement)).status,200);
   assert.equal((await browser('/logout','POST')).status,200);
   const user = await db.user.findUnique({ where: { email } });
   assert.equal(await db.loginSession.count({ where: { userId: user.id } }),0);

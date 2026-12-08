@@ -4,16 +4,18 @@
 
 ## Tài khoản, giỏ hàng và thanh toán COD
 
-Biểu tượng người dùng mở `/tai-khoan`. Giỏ hàng ở `/gio-hang`, thanh toán ở `/thanh-toan`. Giả định phí giao hàng là **0 đồng cho mọi đơn**. Tổng COD bằng tiền sách, như phép tính trong phiên bản trước.
+Bảng Tài khoản dẫn tới đăng nhập, đăng ký hoặc hồ sơ tại `/tai-khoan`. Giỏ hàng ở `/gio-hang`, thanh toán ở `/thanh-toan`. Giả định phí giao hàng là **0 đồng cho mọi đơn**. Tổng COD bằng tiền sách, như phép tính trong phiên bản trước.
 
-Với database hiện có, chạy `docker compose up -d --build`. API tự chạy `prisma migrate deploy` trước khi phục vụ. Khi chạy Node trực tiếp, cấu hình `DATABASE_URL` trỏ đúng PostgreSQL rồi chạy các lệnh sau từ thư mục gốc trước khi mở hai tiến trình dev như thường lệ.
+Với database hiện có, chạy `docker compose up -d --build api web`. API tự chạy `prisma migrate deploy` trước khi phục vụ. Khi chạy Node trực tiếp, cấu hình `DATABASE_URL` trỏ đúng PostgreSQL rồi chạy các lệnh sau từ thư mục gốc trước khi mở hai tiến trình dev như thường lệ.
 
 ```sh
 npm --prefix api/prisma run generate
 npm --prefix api/prisma run migrate
 ```
 
-Migration chép nguyên văn những địa chỉ nhận hàng khác nhau từ đơn cũ vào sổ của từng khách, chọn địa chỉ dùng gần nhất làm mặc định ban đầu. Khách chọn lại đơn vị hành chính khi sửa hoặc đặt đơn mới với địa chỉ đó. Mỗi đơn giữ tên, điện thoại, địa chỉ, ghi chú, tên sách, giá và số lượng lúc đặt. Email chỉ đọc. Tài khoản có bằng chứng xác minh OTP hiển thị nhãn “Email đã xác minh”.
+Migration `202612070003_profile_search` bổ sung ngày sinh (DATE), giới tính, tìm kiếm với PostgreSQL unaccent và loại sự kiện `search_click`. Thông tin hồ sơ mới là tùy chọn với tài khoản cũ.
+
+Migration sổ địa chỉ chép nguyên văn những địa chỉ nhận hàng khác nhau từ đơn cũ vào sổ của từng khách, chọn địa chỉ dùng gần nhất làm mặc định ban đầu. Khách chọn lại đơn vị hành chính khi sửa hoặc đặt đơn mới với địa chỉ đó. Mỗi đơn giữ tên, điện thoại, địa chỉ, ghi chú, tên sách, giá và số lượng lúc đặt. Email chỉ đọc. Tài khoản có bằng chứng xác minh OTP hiển thị nhãn “Email đã xác minh”.
 
 ### Nguồn và cập nhật danh mục địa chỉ
 
@@ -34,10 +36,10 @@ Lệnh kiểm tra phiên bản hai bảng, mã trùng, định dạng mã, tỉn
 
 ### 1. Mở Docker Desktop và kiểm tra môi trường
 
-Cài Node.js từ **22.12** và Docker Desktop dùng **Linux containers**, có Docker Compose v2 hỗ trợ `--wait`. Lần dựng đầu cần Internet để tải image và thư viện. Mở Docker Desktop từ menu Start, chờ **Engine running**, rồi mở PowerShell và chạy từng khối lệnh theo thứ tự.
+Cài Node.js từ **22.12** và Docker Desktop dùng **Linux containers**, có Docker Compose hỗ trợ `up --watch` và `sync+restart`. Lần dựng đầu cần Internet để tải image và thư viện. Mở Docker Desktop từ menu Start, chờ **Engine running**, rồi mở PowerShell và chạy từng khối lệnh theo thứ tự.
 
 ```powershell
-cd C:\DATN
+cd C:\DATN_2\An_Nam_Book
 node --version
 docker compose version
 docker info --format '{{.ServerVersion}}'
@@ -48,18 +50,18 @@ Lệnh cuối phải in ra số phiên bản máy chủ Docker. Nếu thấy l�
 ### 2. Tạo cấu hình cho lần chạy đầu
 
 ```powershell
-cd C:\DATN
+cd C:\DATN_2\An_Nam_Book
 node scripts/setup-env.mjs
 docker compose config --quiet
 ```
 
-Script tạo `C:\DATN\.env` và sinh mật khẩu ngẫu nhiên. Nếu đã có tệp này, script giữ các giá trị hiện tại. Nếu Compose báo thiếu biến, đối chiếu với `.env.example`. Chọn `POSTGRES_PASSWORD` gồm chữ và số cho cơ sở dữ liệu mới, còn `DEMO_PASSWORD` cần dài ít nhất 10 ký tự. Dùng lại mật khẩu PostgreSQL đã thiết lập cho volume hiện có. Lệnh kiểm tra cấu hình thành công sẽ trở về dấu nhắc PowerShell.
+Script tạo `C:\DATN_2\An_Nam_Book\.env` và sinh mật khẩu ngẫu nhiên. Nếu đã có tệp này, script giữ các giá trị hiện tại. Nếu Compose báo thiếu biến, đối chiếu với `.env.example`. Chọn `POSTGRES_PASSWORD` gồm chữ và số cho cơ sở dữ liệu mới, còn `DEMO_PASSWORD` cần dài ít nhất 10 ký tự. Dùng lại mật khẩu PostgreSQL đã thiết lập cho volume hiện có. Lệnh kiểm tra cấu hình thành công sẽ trở về dấu nhắc PowerShell.
 
 ### Cấu hình email xác thực
 
 Chạy `node scripts/setup-env.mjs` từ thư mục gốc để sinh hai khóa độc lập `JWT_SECRET` và `OTP_SECRET` trong `.env`. Đối với bản cài cũ, script bổ sung khóa còn thiếu. Khi nâng cấp từ cookie phiên cũ, người dùng cần đăng nhập lại.
 
-Chép các biến SMTP từ `.env.example` vào `.env`. Đặt `SMTP_HOST` theo nhà cung cấp hộp thư, dùng `SMTP_PORT=587` cho STARTTLS hoặc `465` cho TLS trực tiếp. Điền tài khoản SMTP vào `SMTP_USER`, mật khẩu SMTP hoặc mật khẩu ứng dụng vào `SMTP_PASS`. Đặt `MAIL_FROM` thành địa chỉ của chủ website đã được nhà cung cấp xác nhận cho phép gửi. Với website HTTPS, đặt `COOKIE_SECURE=true`. Express sau nginx trong Compose tin cậy một proxy. Nếu thêm proxy phía trước nginx, cấu hình nginx nhận IP thực từ đúng proxy tin cậy để hạn mức IP áp dụng cho từng khách.
+Chép các biến SMTP từ `.env.example` vào `.env`. Đặt `SMTP_HOST` theo nhà cung cấp hộp thư, dùng `SMTP_PORT=587` cho STARTTLS hoặc `465` cho TLS trực tiếp. Điền tài khoản SMTP vào `SMTP_USER`, mật khẩu SMTP hoặc mật khẩu ứng dụng vào `SMTP_PASS`. Đặt `MAIL_FROM` thành địa chỉ của chủ website đã được nhà cung cấp xác nhận cho phép gửi. Với website HTTPS, đặt `COOKIE_SECURE=true`. Vite chuyển tiếp /api đến Express qua mạng nội bộ Docker.
 
 Sau khi chỉnh cấu hình, chạy từ thư mục gốc:
 
@@ -81,15 +83,16 @@ docker compose -p annamauth-test -f qa/compose.auth.yaml down
 ### 3. Khởi động dịch vụ và nạp dữ liệu demo
 
 ```powershell
-cd C:\DATN
-docker compose up -d --build --wait
-docker compose ps
+cd C:\DATN_2\An_Nam_Book
+docker compose up -d
 ```
 
-Khi lệnh khởi động thành công, `docker compose ps` liệt kê năm dịch vụ `web`, `api`, `db`, `redis` và `ai` đang chạy. API tự áp dụng migration. Chạy lệnh seed sau để nạp sách, lịch sử hành vi và tài khoản demo.
+Lệnh này khởi động PostgreSQL, Redis và FastAPI. Mở hai terminal tại thư mục dự án. Trong terminal thứ nhất chạy `cd api` rồi `npm run dev` để dựng backend, áp dụng migration và xem log Express. Trong terminal thứ hai chạy `cd web` rồi `npm run dev` để mở Vite. Cả hai ứng dụng theo dõi mã nguồn trên máy. Từ thư mục gốc, `docker compose --profile app ps` hiển thị cả năm dịch vụ.
+
+Chỉ với cơ sở dữ liệu demo mới, có thể nạp dữ liệu mẫu từ thư mục gốc.
 
 ```powershell
-cd C:\DATN
+cd C:\DATN_2\An_Nam_Book
 docker compose exec -T api node api/prisma/seed.js --full
 ```
 
@@ -97,7 +100,7 @@ Trên cơ sở dữ liệu mới, dòng tổng kết của seed phải hiển th
 
 ### 4. Mở website và đăng nhập
 
-Mở [trang nhà sách](http://127.0.0.1:8080/) và chọn **Đăng nhập**. Nếu đã đổi `WEB_PORT` trong `.env`, thay `8080` bằng cổng đó. Mật khẩu chung của các tài khoản demo là giá trị `DEMO_PASSWORD` dùng lúc seed lần đầu.
+Mở [trang nhà sách](http://127.0.0.1:5173/) và chọn **Đăng nhập**. Nếu đã đổi `DEV_WEB_PORT` trong `.env`, thay `5173` bằng cổng đó. Mật khẩu chung của các tài khoản demo là giá trị `DEMO_PASSWORD` dùng lúc seed lần đầu.
 
 | Tài khoản | Vai trò và dữ liệu ban đầu |
 | --- | --- |
@@ -108,15 +111,15 @@ Mở [trang nhà sách](http://127.0.0.1:8080/) và chọn **Đăng nhập**. N�
 
 Để thử một đơn COD, đăng nhập bằng `ban2@demo.test`, tìm **Mùa gió qua phố**, mở sách mã `S001` rồi thêm 2 cuốn vào giỏ. Với giá ban đầu, tổng là **160.000 đồng**. Nhập thông tin người nhận, chọn **Xác nhận đặt hàng** rồi mở **Đơn hàng** để xem lại.
 
-Image API tạo Prisma Client khi build và chạy `prisma migrate deploy` trước khi lắng nghe. FastAPI nạp trọng số từ `ai/model.json` và xây ma trận TF-IDF ở yêu cầu đầu tiên. Khi danh mục đổi nội dung, dịch vụ tính lại ma trận. Giao diện dùng nginx chuyển tiếp đến Express. Docker chỉ công bố cổng web trên loopback.
+Image API tạo Prisma Client khi build và chạy `prisma migrate deploy` trước khi lắng nghe. FastAPI nạp trọng số từ `ai/model.json` và xây ma trận TF-IDF ở yêu cầu đầu tiên. Khi danh mục đổi nội dung, dịch vụ tính lại ma trận. Giao diện dùng Vite chuyển tiếp đến Express. Docker chỉ công bố cổng web trên loopback.
 
 **Kiểm tra nhanh sau khi mở.** Endpoint `health` kiểm tra Express. Endpoint `ready` đọc bảng sách trong PostgreSQL.
 
 ```powershell
-cd C:\DATN
-curl.exe -i http://127.0.0.1:8080/api/health
-curl.exe -i http://127.0.0.1:8080/api/ready
-curl.exe http://127.0.0.1:8080/api/products/S001
+cd C:\DATN_2\An_Nam_Book
+curl.exe -i http://127.0.0.1:5173/api/health
+curl.exe -i http://127.0.0.1:5173/api/ready
+curl.exe http://127.0.0.1:5173/api/products/S001
 docker compose logs --tail=30 api ai
 ```
 
@@ -127,15 +130,15 @@ docker compose logs --tail=30 api ai
 Khi dùng xong, dừng các dịch vụ. PostgreSQL lưu dữ liệu trong volume `pgdata` của project Compose.
 
 ```powershell
-cd C:\DATN
-docker compose stop
+cd C:\DATN_2\An_Nam_Book
+docker compose --profile app stop
 ```
 
 Buổi sau, mở Docker Desktop, chạy lệnh dưới đây rồi truy cập lại trang nhà sách. Chỉ cần seed ở lần thiết lập dữ liệu demo.
 
 ```powershell
-cd C:\DATN
-docker compose up -d --wait
+cd C:\DATN_2\An_Nam_Book
+docker compose up -d --wait api web
 ```
 
 ## Các quyết định cần bảo vệ
@@ -151,7 +154,7 @@ docker compose up -d --wait
 **Kiểm tra độc lập bằng Node** tại thư mục gốc. Hai lệnh đọc dữ liệu sinh theo seed, chạy được khi Docker đang tắt.
 
 ```powershell
-cd C:\DATN
+cd C:\DATN_2\An_Nam_Book
 npm.cmd test
 npm.cmd run evaluate
 ```
@@ -159,7 +162,7 @@ npm.cmd run evaluate
 Kết quả hiện có trong [CSV tham chiếu](reports/evaluation-reference.csv). Hai phương pháp dùng cùng ứng viên và người dùng. Dữ liệu chia theo thời gian thành 3.500 / 750 / 750 sự kiện. Trên mỗi tập, lấy thời điểm bắt đầu làm cutoff và đơn đầu kỳ dự đoán làm mục tiêu cho từng người. Chỉ xét sách còn là ứng viên chưa mua ở cutoff. Mô tả và tồn đầu kỳ mô phỏng có sẵn từ đầu. Chọn cấu hình trên tập hiệu chỉnh theo NDCG rồi Hit Rate, giữ cấu hình đầu khi hòa. Lần chạy hiện tại có 53 người đủ điều kiện hiệu chỉnh và 54 người ở tập cuối. Khi chạy với FastAPI, script kiểm tra thứ tự mã sách khớp bản tham chiếu trước khi xuất CSV scikit-learn.
 
 ```powershell
-cd C:\DATN
+cd C:\DATN_2\An_Nam_Book
 docker compose exec -T api node scripts/evaluation.mjs --service
 docker compose cp api:/app/reports/evaluation-sklearn.csv ./reports/evaluation-sklearn.csv
 ```
@@ -167,11 +170,15 @@ docker compose cp api:/app/reports/evaluation-sklearn.csv ./reports/evaluation-s
 **Nghiệm thu sạch bằng PowerShell.** Chạy tại thư mục gốc sau khi Docker hoạt động. Script sao chép mã nguồn sang thư mục tạm, tạo mật khẩu mới, tên project, volume, DB thử và cổng ngẫu nhiên. Các phép đặt, hủy, đổi tên và hoàn kho đều thực hiện trên dữ liệu thử. Kết quả CSV, benchmark được chép về `reports/`. Script in đường dẫn và lệnh dừng project thử khi kết thúc.
 
 ```powershell
-cd C:\DATN
+cd C:\DATN_2\An_Nam_Book
 .\scripts\verify.ps1 -Benchmark
 ```
 
-Bỏ `-Benchmark` để chạy phần chức năng. Bộ nghiệm thu bao gồm seed lặp, API phân quyền, hai khách tranh cuốn cuối, gửi lại đặt/hủy, rollback giỏ nhiều dòng, eventId và liên kết click, kiểm tra cache cũ, mất AI/Redis, Chromium thao tác qua nginx, đổi tên bằng SQL rồi tải lại UI, restart và `pg_dump`/`pg_restore` sang một database mới. Phép đo tải dùng 10 tài khoản đồng thời trong **5 phút cho mỗi chế độ**. Với cache lạnh, xóa đúng khóa của tài khoản trước từng request, ngoài khoảng đo. File `reports/benchmark.json` chỉ xuất sau khi đo, có p95, tỷ lệ lỗi và cấu hình CPU, RAM, giới hạn container. Mục tiêu p95 nóng là dưới 500 ms.
+Bỏ `-Benchmark` để chạy phần chức năng. Bộ nghiệm thu bao gồm seed lặp, API phân quyền, hai khách tranh cuốn cuối, gửi lại đặt/hủy, rollback giỏ nhiều dòng, eventId và liên kết click, kiểm tra cache cũ, mất AI/Redis, Chromium thao tác qua Vite, đổi tên bằng SQL rồi tải lại UI, restart và `pg_dump`/`pg_restore` sang một database mới. Phép đo tải dùng 10 tài khoản đồng thời trong **5 phút cho mỗi chế độ**. Với cache lạnh, xóa đúng khóa của tài khoản trước từng request, ngoài khoảng đo. File `reports/benchmark.json` chỉ xuất sau khi đo, có p95, tỷ lệ lỗi và cấu hình CPU, RAM, giới hạn container. Mục tiêu p95 nóng là dưới 500 ms.
+
+### Nghiệm thu OTP và đặt COD trên trình duyệt
+
+Từ thư mục gốc, chạy `docker compose -p annamjourney -f qa/compose.auth.yaml -f qa/compose.journey.yaml up -d --build` cho bộ thử có PostgreSQL tạm, Mailpit STARTTLS, Redis, FastAPI, Express và Vite. Xem cổng loopback được cấp bằng `docker compose -p annamjourney -f qa/compose.auth.yaml -f qa/compose.journey.yaml ps`. Đặt `JOURNEY_URL` và `MAILPIT_URL` thành URL web và Mailpit tương ứng. Trong môi trường đã cài Playwright 1.55 và Chromium, chạy `node qa/journey.mjs`. Có thể đặt `CHROMIUM_PATH` trỏ đến Chrome trên máy. Dừng bộ thử bằng cùng lệnh Compose với `down`; PostgreSQL tạm được giải phóng cùng container.
 
 ## Bản đồ mã nguồn
 
@@ -185,7 +192,7 @@ Bỏ `-Benchmark` để chạy phần chức năng. Bộ nghiệm thu bao gồm 
 | `scripts/`, `qa/` | Đánh giá, đo tải, kiểm thử độc lập, tích hợp và trình duyệt. |
 | `compose.yaml` | Năm dịch vụ sản phẩm và profile Chromium dùng cho QA. |
 
-Đường phát triển frontend dùng Vite với proxy trong `web/vite.config.js`. Nếu chạy API theo cách native, tại thư mục gốc cài `npm.cmd ci`, rồi `npm.cmd install --prefix api/prisma`. Cấu hình `DATABASE_URL`, `REDIS_URL`, `AI_URL` tới các dịch vụ của môi trường phát triển. Prisma CLI cần `DATABASE_URL` trong môi trường terminal khi chạy `npm.cmd --prefix api/prisma run generate` và `npm.cmd --prefix api/prisma run migrate`. Chạy `npm.cmd run dev:api` và `npm.cmd run dev:web` ở hai terminal tại thư mục gốc rồi mở `http://127.0.0.1:5173/`. Các dịch vụ dữ liệu của Compose mặc định ở mạng nội bộ.
+Từ thư mục gốc cũng có thể chạy `npm run dev:api` và `npm run dev:web` trong hai terminal. Vite phục vụ http://127.0.0.1:5173 và chuyển tiếp /api đến api:3001.
 
 Frontend và Express dùng lockfile ở gốc. Gói Prisma/Redis có manifest riêng với phiên bản trực tiếp cố định. Môi trường phát triển bị chặn registry nên chưa tạo được lockfile phụ thuộc bắc cầu cho gói này. Sau lần build có mạng, tại thư mục gốc có thể lấy lockfile đã giải quyết bằng `docker compose cp api:/app/api/prisma/package-lock.json api/prisma/package-lock.json`. Dockerfile dùng `npm ci` khi file này có mặt.
 

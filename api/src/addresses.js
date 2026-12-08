@@ -6,9 +6,27 @@ export async function lockUser(tx, id) {
   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${id} FOR UPDATE`;
 }
 function phoneNumber(value) {
-  const phone = string(value, 'số điện thoại', 15);
-  if (!/^\+?[0-9]{9,14}$/.test(phone)) fail(400, 'Số điện thoại không hợp lệ.');
+  const phone = string(value, 'số điện thoại', 24).replace(/[ ().-]/g, '').replace(/^\+84/, '0');
+  if (!/^0[1-9]\d{8,9}$/.test(phone)) fail(400, 'Số điện thoại cần bắt đầu bằng 0 hoặc +84 và có đủ số.');
   return phone;
+}
+export function profileData(body) {
+  const name = string(body.name, 'họ tên', 100);
+  const phone = body.phone === '' ? null : phoneNumber(body.phone);
+  const data = { name, phone };
+  if (body.gender !== undefined) {
+    if (!['','nam','nu','khac'].includes(body.gender)) fail(400, 'Giới tính không hợp lệ.');
+    data.gender = body.gender || null;
+  }
+  if (body.birthDate !== undefined) {
+    const value = body.birthDate;
+    const date = new Date(value + 'T00:00:00Z');
+    const today = new Date(Date.now() + 7*3600000).toISOString().slice(0,10);
+    if (value !== '' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '0001-01-01' || !Number.isFinite(+date)
+      || date.toISOString().slice(0,10) !== value || value > today)) fail(400, 'Ngày sinh không hợp lệ hoặc ở tương lai.');
+    data.birthDate = value ? date : null;
+  }
+  return data;
 }
 export function destination(raw) {
   const province = directory.provinces.find(p => p.code === raw?.provinceCode);
@@ -35,11 +53,9 @@ export async function addAddress(tx, userId, data) {
   return tx.address.create({ data: { ...data, userId, isDefault } });
 }
 export function installAccount(api, customer) {
-  api.get('/address-directory', customer, (_req, res) => res.json(directory));
+  api.get('/address-directory', (_req, res) => res.json(directory));
   api.patch('/profile', customer, async (req, res) => {
-    const name = string(req.body.name, 'họ tên', 100);
-    const phone = req.body.phone === '' ? null : phoneNumber(req.body.phone);
-    res.json(publicUser(await db.user.update({ where: { id: req.user.id }, data: { name, phone } })));
+    res.json(publicUser(await db.user.update({ where: { id: req.user.id }, data: profileData(req.body) })));
   });
   api.get('/addresses', customer, async (req, res) => {
     const rows = await db.address.findMany({ where: { userId: req.user.id },

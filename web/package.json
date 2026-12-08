@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "docker compose up -d --build --no-deps web && docker compose logs -f --tail=40 web",
     "build": "vite build"
   },
   "dependencies": {

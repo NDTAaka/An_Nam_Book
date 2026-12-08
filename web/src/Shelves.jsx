@@ -1,5 +1,5 @@
 import React from 'react';
-import { Book, go, Result, useLoad } from './ui.jsx';
+import { recordSearchClick, Book, go, Result, useLoad } from './ui.jsx';
 
 export function newReleases(books) {
   const today = new Date(Date.now()+7*3600000).toISOString().slice(0,10);
@@ -13,10 +13,8 @@ function CategorySelect({ categories, value, onChange }) {
   </select></label>;
 }
 function matches(book, params, category) {
-  const term=(params.get('q') || '').trim().toLocaleLowerCase('vi');
   const max=params.get('max'), min=params.get('min');
   return (!category || book.categoryId===category)
-    && (!term || [book.name,book.author].some(t=>t.toLocaleLowerCase('vi').includes(term)))
     && (!min || book.price>=Number(min)) && (!max || book.price<=Number(max));
 }
 function CatalogFilters({ categories, params, category }) {
@@ -46,7 +44,8 @@ function CatalogFilters({ categories, params, category }) {
   </form>;
 }
 export function BookListing({ recent, params }) {
-  const books=useLoad('/products'), cats=useLoad('/categories');
+  const term = params.get('q') || '';
+  const books=useLoad(term ? '/products?' + new URLSearchParams({q: term}) : '/products'), cats=useLoad('/categories');
   const base=recent?'/sach-moi':'/danh-muc-sach';
   const topic=params.get('the-loai');
   const topicCategory=cats.data?.find(c=>c.name===topic || (topic==='Lịch sử - Văn hóa' && c.name==='Lịch sử'));
@@ -63,7 +62,7 @@ export function BookListing({ recent, params }) {
       : <CatalogFilters key={params.toString()} categories={categories} params={params} category={category}/>}</Result>
     <Result state={books} empty={null}>{()=><>
       <p className="result-count" role="status">{rows.length} kết quả</p>
-      {rows.length ? <div className="shelf">{rows.map(b=><div key={b.id}><Book book={b}/>
+      {rows.length ? <div className="shelf">{rows.map(b=><div key={b.id}><Book book={b} onClick={term ? () => recordSearchClick(b.id) : undefined}/>
         {recent && <small className="release-date">Phát hành <time dateTime={b.releasedAt.slice(0,10)}>{formatDay(b.releasedAt)}</time></small>}</div>)}</div>
         : <p className="notice">Không tìm thấy sách phù hợp. <a href={base}>Xóa bộ lọc</a></p>}
     </>}</Result></>;

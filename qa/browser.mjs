@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { checkoutFlow } from './checkout.mjs';
 const browser = await chromium.launch();
-const host = 'http://127.0.0.1';
+const host = 'http://127.0.0.1:5173';
 const errors = [];
 async function page() {
   const context = await browser.newContext({ locale: 'vi-VN' });
@@ -26,9 +26,10 @@ try {
     for (const [index,path] of routes.entries()) {
       await anon.goto(host+path);
       await anon.reload();
-      const menu = anon.getByRole('navigation', { name: 'Điều hướng chính' });
+      if (width === 390) await anon.getByRole('button',{name:'Menu điều hướng'}).click();
+      const menu = anon.getByRole('navigation', { name: width === 390 ? 'Menu điều hướng' : 'Điều hướng chính' });
       await menu.waitFor();
-      assert.deepEqual(await menu.getByRole('link').allTextContents(), labels);
+      assert.deepEqual((await menu.getByRole('link').allTextContents()).slice(0,6), labels);
       const current = menu.getByRole('link', { name: labels[index], exact: true });
       await current.waitFor();
       assert.equal(await current.getAttribute('aria-current'), 'page');
@@ -61,7 +62,7 @@ try {
   await checkoutFlow(buyer, host);
   const admin = await page();
   await login(admin, 'admin@demo.test');
-  await admin.getByRole('link', { name: 'Báo cáo', exact: true }).click();
+  await admin.getByRole('link', { name: 'Phân tích hành vi và hiệu quả gợi ý', exact: true }).click();
   await admin.getByRole('heading', { name: 'Phễu mua hàng' }).waitFor();
   await admin.getByText('purchase', { exact: true }).first().waitFor();
   await admin.goto(host + '/#/sach/S001');

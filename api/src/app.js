@@ -8,6 +8,7 @@ import { recommendations } from './recommend.js';
 import { dateRange, summarize } from './metrics.js';
 
 import { installAuth, sessionUser } from './auth.js';
+import { findBooks, discovery } from './search.js';
 import { installAccount } from './addresses.js';
 
 export const app = express();
@@ -56,9 +57,13 @@ api.get('/categories', async (_req, res) => res.json(await db.category.findMany(
 api.get('/products', async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 180),
     categoryId = String(req.query.category || '');
-  const where = { visible: true, ...(categoryId ? { categoryId } : {}), ...(q ? { OR: ['name', 'author'].map(field => ({
-        [field]: { contains: q, mode: 'insensitive' } })) } : {}) };
-  res.json(await db.product.findMany({ where, include: { category: true }, orderBy: { id: 'asc' } }));
+  if (q) return res.json(await findBooks(q, categoryId));
+  res.json(await db.product.findMany({ where: { visible: true, ...(categoryId ? { categoryId } : {}) },
+    include: { category: true }, orderBy: { id: 'asc' } }));
+});
+api.get('/search', async (req, res) => {
+  const term = String(req.query.q || '').trim().slice(0, 180);
+  res.json(term ? { categories: [], books: await findBooks(term, '', 6) } : await discovery());
 });
 api.get('/products/:id', async (req, res) => {
   const product = await db.product.findFirst({ where: { id: req.params.id, visible: true }, include: { category: true } });
@@ -84,7 +89,7 @@ api.get('/bestsellers', async (req, res) => {
 });
 api.post('/events', async (req, res) => {
   const { type } = req.body;
-  if (!['view_product', 'impression', 'click'].includes(type)) fail(400, 'Loại sự kiện không hợp lệ.');
+  if (!['view_product', 'impression', 'click', 'search_click'].includes(type)) fail(400, 'Loại sự kiện không hợp lệ.');
   const data = { type, id: string(req.body.eventId, 'mã sự kiện'), productId: string(req.body.productId, 'mã sách') };
   if (type === 'impression') Object.assign(data, { position: number(req.body.position, 1, 5, 'vị trí'), version: string(req
       .body.version, 'phiên bản') });
@@ -118,6 +123,16 @@ api.get('/orders/:id', customer, async (req, res) => {
 });
 api.post('/orders/:id/cancel', customer, async (req, res) => res.json(await transition(req, 'cancelled')));
 api.use('/admin', customer, admin);
+api.get('/admin/overview', async (_req, res) => {
+  const [products, customers, pending] = await Promise.all([
+    db.product.count(), db.user.count({ where: { role:'customer' } }), db.order.count({ where: { status:'pending' } }),
+  ]);
+  res.json({ products, customers, pending });
+});
+api.get('/admin/customers', async (_req, res) => res.json(await db.user.findMany({
+  where: { role:'customer' }, select: { id:true, name:true, email:true, _count:{ select:{orders:true} } },
+  orderBy: [{name:'asc'},{id:'asc'}],
+})));
 api.get('/admin/products', async (_req, res) => res.json(await db.product.findMany({ include: { category: true },
   orderBy: { id: 'asc' } })));
 async function productData(raw) {
@@ -151,6 +166,8 @@ api.get('/admin/report', async (req, res) => {
   try { at = dateRange(req.query.from, req.query.to); } catch (e) { fail(400, e.message); }
   const events = await db.event.findMany({ where: { at }, include: { clicks: { select: { id: true }, take: 1 } } });
   const report = summarize(events, events.filter(e => e.type === 'impression' && e.clicks.length).map(e => e.id));
+  report.recommendationClicks = events.filter(e => e.type === 'click').length;
+  report.searchClicks = events.filter(e => e.type === 'search_click').length;
   report.recent = events.sort((a, b) => b.at - a.at).slice(0, 20).map(({ id, type, at, sessionId, productId, orderId,
     impressionId }) => ({ id, type, at, sessionId, productId, orderId, impressionId }));
   const products = await db.product.findMany({ where: { id: { in: report.top.map(e => e.productId) } }, select: { id: true,
@@ -161,8 +178,9 @@ api.get('/admin/report', async (req, res) => {
 api.use((_req, res) => res.status(404).json({ error: 'Không tìm thấy API.' }));
 app.use((err, _req, res, _next) => {
   const status = err.code === 'P2002' ? 409 : err.code === 'P2025' ? 404 : err.status || 500;
-  if (status >= 500) console.error(err);
+  if (status >= 500) console.error('API', status, /^P[0-9]{4}$/.test(err.code) ? err.code : 'SERVER_ERROR');
   const message = status >= 500 ? 'Dịch vụ tạm thời không sẵn sàng.' : err.code === 'P2002' ? 'Mã hoặc email đã tồn tại.' :
     err.code === 'P2025' ? 'Không tìm thấy dữ liệu.' : err.message;
-  res.status(status).json({ error: message, ...(err.cart ? { cart: err.cart } : {}) });
+  if (err.retryAfter) res.set('Retry-After', String(err.retryAfter));
+  res.status(status).json({ error: message, retryAfter: err.retryAfter, ...(err.cart ? { cart: err.cart } : {}) });
 });
