@@ -20,8 +20,11 @@ try {
       });
     }
     await tx.user.createMany({ data: [...data.users.map(u => ({ ...u, passwordHash })), { id: 'demo-admin',
-        name: 'Quản trị', email: 'admin@demo.test', passwordHash, role: 'admin' }], skipDuplicates: true });
-    const orderRows = data.orders.map(({ items, ...o }) => o);
+        name: 'Quản trị', email: 'admin@demo.test', passwordHash, role: 'super_admin' }], skipDuplicates: true });
+    await tx.$executeRaw`INSERT INTO "Author"(id,name) SELECT DISTINCT md5(author),author FROM "Product" ON CONFLICT DO NOTHING`;
+    await tx.$executeRaw`INSERT INTO "_AuthorToProduct"("A","B") SELECT a.id,p.id FROM "Product" p JOIN "Author" a ON a.name=p.author
+      WHERE NOT EXISTS (SELECT 1 FROM "_AuthorToProduct" x WHERE x."B"=p.id) ON CONFLICT DO NOTHING`;
+    const orderRows = data.orders.map(({ items, ...o }) => ({ ...o, payment: o.status === 'completed' ? 'paid' : 'unpaid' }));
     const lines = data.orders.flatMap(o => o.items.map(i => ({ ...i, orderId: o.id })));
     if (orderRows.length) {
       await tx.order.createMany({ data: orderRows, skipDuplicates: true });

@@ -1,8 +1,9 @@
-import { articleUrl, stories } from './Reading.jsx';
+import { articleUrl, Shop, useStories } from './Reading.jsx';
 import { newReleases } from './Shelves.jsx';
 import { DrumFace } from './DongSon.jsx';
+import { FavoriteButton, Heart } from './Favorites.jsx';
 import React, { useEffect, useRef, useState } from 'react';
-import { api, Book, Cover, go, money, QuickView, Result, useAction, useLoad } from './ui.jsx';
+import { api, Book, categoryArt, Cover, go, money, QuickView, Result, useAction, useLoad } from './ui.jsx';
 
 function Recommendation({ book, position, version, ranked }) {
   const ref = useRef(null),
@@ -33,10 +34,6 @@ function Recommendation({ book, position, version, ranked }) {
   return <div ref={ref}><Book book={book} onClick={open} rank={ranked && position}/></div>;
 }
 
-const topics = [
-  ['Văn học','literature'], ['Kinh tế','economics'], ['Tâm lý - Kỹ năng sống','mind'],
-  ['Thiếu nhi','children'], ['Lịch sử - Văn hóa','history'], ['Nghệ thuật','arts']
-];
 function SectionHeading({ eyebrow, title, children }) {
   return <div className="section-heading"><div>{eyebrow && <p className="eyebrow">{eyebrow}</p>}<h2>{title}</h2></div>{children}</div>;
 }
@@ -51,6 +48,8 @@ export function Recommendations({ revision }) {
   return <><h1>Dành riêng cho bạn</h1><RecommendationShelf rec={rec}/></>;
 }
 export function Catalog() {
+  const stories=useStories().slice(0,3);
+  const {banners}=React.useContext(Shop);
   const books = useLoad('/products');
   const sales = useLoad('/bestsellers?period=month');
   const releases = books.data ? { ...books, data: newReleases(books.data) } : books;
@@ -59,18 +58,27 @@ export function Catalog() {
       <div className="hero-story"><p className="eyebrow">Không gian dành cho người yêu sách</p>
         <h1>Mỗi cuốn sách,<br/>một thế giới mới</h1>
         <p className="intro">Khám phá những câu chuyện tuyệt vời, những tri thức mới và tìm thấy cuốn sách dành riêng cho bạn.</p>
-        <div className="hero-actions"><a className="button" href="/danh-muc-sach">Khám phá tủ sách</a><a href="/gioi-thieu">Tìm hiểu về An Nam Sách ↗</a><DrumFace/></div>
+        <div className="hero-actions"><a className="button" href="/danh-muc-sach">Khám phá tủ sách</a><a href="/gioi-thieu">Tìm hiểu về An Nam Sách ↗</a></div>
         <div className="reader-note">01 — 06<i/>Một khởi đầu cho hành trình đọc</div>
       </div>
-      <picture><source media="(max-width: 680px)" srcSet="/art/hero-mobile.png"/><img src="/art/hero.png" width="704" height="520" alt="Góc đọc sách bên cửa sổ đầy nắng"/></picture>
+      <div className="hero-art">
+        <picture><source media="(max-width: 680px)" srcSet="/art/hero-mobile.png"/><img src="/art/hero.png" width="704" height="520" alt="Góc đọc sách bên cửa sổ đầy nắng"/></picture>
+        <div className="hero-ornament" aria-hidden="true"><DrumFace/></div>
+      </div>
     </section>
+    {banners.map(b=><a className="wrap store-banner" key={b.id} href={b.link}><img src={b.image} alt={b.title}/><h2>{b.title}</h2><p>{b.description}</p></a>)}
+    {books.data?.some(b=>b.featured)&&<section className="wrap band"><SectionHeading title="Sách nổi bật"/><div className="shelf">
+      {books.data.filter(b=>b.featured).slice(0,4).map(b=><Book key={b.id} book={b}/>)}</div></section>}
     <section className="categories band"><div className="wrap">
       <SectionHeading title="Khám phá thế giới sách"><small>Mỗi sở thích, một kệ sách riêng</small></SectionHeading>
-      <div className="topics">{topics.map(([name,art],i)=>{
-        return <a key={art} href={'/danh-muc-sach?'+new URLSearchParams({'the-loai':name})}>
-          <img src={'/art/'+art+'.png'} alt="" width="200" height="120"/>
-          <span><small>0{i+1}</small>{name}<b aria-hidden="true">↗</b></span></a>;
-      })}</div>
+      <Result state={books} empty="Chưa có sách trong danh mục.">{rows => {
+        const categories = new Map(rows.filter(b=>b.category.visible).sort((a,b)=>a.category.position-b.category.position).map(book => [book.categoryId, book.category]));
+        return <div className="topics">{Array.from(categories, ([id,category],i) =>
+          <a key={id} href={'/danh-muc-sach?'+new URLSearchParams({category:id})}>
+            <img src={category.image||categoryArt(id)} alt="" width="200" height="120"/>
+            <span><small>{String(i+1).padStart(2,'0')}</small>{category.name}<b aria-hidden="true">↗</b></span>
+          </a>)}</div>;
+      }}</Result>
     </div></section>
     <section id="sach-moi" className="new-books band white"><div className="wrap">
       <SectionHeading eyebrow="Trên kệ sách An Nam" title="Những trang sách mới"><a href="/sach-moi" aria-label="Xem tất cả sách mới">Xem tất cả　↗</a></SectionHeading>
@@ -89,7 +97,7 @@ export function Catalog() {
     <section id="tin-sach" className="journal band white"><div className="wrap">
       <SectionHeading eyebrow="Câu chuyện sau những trang sách" title="Góc nhỏ dành cho người đọc"><a href="/tin-sach" aria-label="Xem tất cả tin sách">Xem tất cả　↗</a></SectionHeading>
       <div className="journal-grid">{stories.map((story,i)=><article key={story.slug}>
-        <a className={'journal-print print-'+i} href={articleUrl(story)} aria-label={story.title}>{story.tag}</a>
+        <a className={'journal-print print-'+i} style={story.cover?{backgroundImage:'url('+story.cover+')',backgroundSize:'cover'}:{}} href={articleUrl(story)} aria-label={story.title}>{story.tag}</a>
         <p className="eyebrow">{story.tag}</p><h3><a href={articleUrl(story)}>{story.title}</a></h3><p>{story.summary}</p>
       </article>)}</div>
     </div></section>
@@ -135,10 +143,21 @@ function Related({ id }) {
     {quick && <QuickView book={quick} close={()=>setQuick(null)}/>}
   </div></section>;
 }
+function ReaderReviews({id,user}){
+  const reviews=useLoad('/reviews/'+id),action=useAction();
+  return <section className="wrap band"><h2>Đánh giá từ bạn đọc</h2>
+    <Result state={reviews} empty="Chưa có đánh giá.">{rows=>rows.map(r=><article key={r.id}><strong>{r.user.name} · {'★'.repeat(r.stars)}</strong>
+      <p>{r.content}</p>{r.reply&&<blockquote>{r.reply}</blockquote>}</article>)}</Result>
+    {user?.role==='customer'&&<form onSubmit={e=>{e.preventDefault();const form=e.currentTarget;
+      action.run(async()=>{await api('/reviews/'+id,'POST',{stars:Number(form.elements.stars.value),content:form.elements.content.value});
+        form.reset();reviews.retry();return 'Đã gửi đánh giá chờ duyệt.'})}}>
+      <select name="stars" aria-label="Số sao">{[5,4,3,2,1].map(n=><option key={n} value={n}>{n} sao</option>)}</select>
+      <textarea name="content" aria-label="Đánh giá" maxLength={2000} required/><button disabled={action.busy}>Gửi đánh giá</button><p role="status">{action.message}</p>
+    </form>}</section>
+}
 function ProductInfo({ p, user, onChange, lookup }) {
   const action = useAction(), [quantity,setQuantity]=useState(1), [zoom,setZoom]=useState(false);
-  const favoriteKey = 'favorite-book-' + (p.id || p.name);
-  const [favorite,setFavorite] = useState(()=>localStorage.getItem(favoriteKey)==='1');
+  const [photo,setPhoto]=useState(null);
   const featuredBook=p.name.toLocaleLowerCase('vi')==='nhà giả kim' && p.author.toLocaleLowerCase('vi')==='paulo coelho';
   const event=useRef(crypto.randomUUID()), addId=useRef(null);
   useEffect(()=>{
@@ -158,25 +177,23 @@ function ProductInfo({ p, user, onChange, lookup }) {
   return <>
     <div className="breadcrumb wrap"><a href="/">Trang chủ</a>　/　<a href="/danh-muc-sach">{p.category?.name}</a>　/　Chi tiết sách</div>
     <section className="product wrap">
-      <div className="gallery"><div className={'gallery-stage'+(zoom?' zoom':'')}><Cover book={p}/></div>
-        <div className="thumbnails">{['Bìa sách','Cận cảnh'].map((label,i)=><button key={label} aria-pressed={zoom===Boolean(i)} onClick={()=>setZoom(Boolean(i))}>
-          <span><Cover book={p}/></span>{label}</button>)}</div></div>
+      <div className="gallery"><div className={'gallery-stage'+(zoom?' zoom':'')}><Cover book={photo?{...p,coverUrl:photo}:p}/></div>
+        <div className="thumbnails">{['Bìa sách','Cận cảnh'].map((label,i)=><button key={label} aria-pressed={zoom===Boolean(i)} onClick={()=>{setPhoto(null);setZoom(Boolean(i))}}>
+          <span><Cover book={p}/></span>{label}</button>)}{p.gallery?.map((url,i)=><button key={i} onClick={()=>setPhoto(url)}><img height="48" src={url} alt={'Ảnh '+(i+1)}/></button>)}</div></div>
       <div className="purchase"><p className="eyebrow">{p.category?.name}</p><h1>{p.name}</h1>
         <p>{p.author}{featuredBook && <span className="meta">　 |　 Nhà xuất bản: Nhã Nam</span>}</p>
         <div className="availability">{featuredBook && <span><b className="stars">★★★★★</b>　4.8/5　(124 đánh giá)</span>}
           {p.id && <span>{p.stock?'Còn '+p.stock+' cuốn':'Hết hàng'}</span>}</div>
         {p.id && <div className="price-line"><strong className="detail-price">{money(p.price)}</strong>
-          {p.listPrice>p.price && <><del>{money(p.listPrice)}</del><small>−{Math.round(100*(1-p.price/p.listPrice))}%</small></>}</div>}<p className="meta">{p.description}</p>
+          {p.listPrice>p.price && <><del>{money(p.listPrice)}</del><small>−{Math.round(100*(1-p.price/p.listPrice))}%</small></>}</div>}<p className="meta">{p.details?.summary||p.description}</p>
         {featuredBook && <p>Hình thức　 <span className="edition">Bìa mềm</span></p>}
         {p.id ? <form onSubmit={e=>{e.preventDefault();action.run(()=>add(e.nativeEvent.submitter?.value==='buy'));}}>
           <div className="quantity"><label htmlFor="book-qty">Số lượng</label><div>
             <button type="button" aria-label="Giảm số lượng" disabled={quantity<=1} onClick={()=>updateQty(Number(quantity)-1)}>−</button>
             <input id="book-qty" type="number" min="1" max={Math.min(p.stock||1,999)} value={quantity} onChange={e=>updateQty(e.target.value)} required/>
             <button type="button" aria-label="Tăng số lượng" disabled={quantity>=Math.min(p.stock,999)} onClick={()=>updateQty(Number(quantity)+1)}>+</button></div>
-            <button type="button" className="favorite" aria-pressed={favorite} onClick={()=>{
-              if(favorite) localStorage.removeItem(favoriteKey); else localStorage.setItem(favoriteKey,'1');
-              setFavorite(!favorite);
-            }}>{favorite?'♥':'♡'}　Yêu thích</button></div>
+            {user ? <FavoriteButton key={user.id} id={p.id}/> :
+              <a className="favorite" href={'/dang-nhap?'+new URLSearchParams({next:'/sach/'+p.id})}><Heart/> Yêu thích</a>}</div>
           <div className="purchase-buttons"><button disabled={action.busy||!p.stock}>Thêm vào giỏ hàng</button><button className="secondary" value="buy" disabled={action.busy||!p.stock}>Mua ngay</button></div>
         </form> : lookup?.error ? <Result state={lookup}/> : <p className="notice">{lookup?.data?'Cuốn sách này chưa có trong danh mục đang bán.':'Đang kiểm tra danh mục…'}　<a href="/danh-muc-sach">Xem tủ sách</a></p>}
         <p role="status">{action.message}</p><small>Gói ghém cẩn thận, để mỗi cuốn sách đến tay bạn thật trọn vẹn.</small>
@@ -186,9 +203,9 @@ function ProductInfo({ p, user, onChange, lookup }) {
     <section className="description white band"><div className="wrap"><p className="eyebrow">Giữa những trang sách</p>
       <div className="description-grid"><div><h2>Giới thiệu sách</h2>
         {featuredBook ? <><h3>Đôi khi, kho báu quý giá nhất<br/>là điều ta tìm thấy trong chính mình.</h3>{introduction.map(t=><p key={t}>{t}</p>)}</> : <p>{p.description}</p>}</div>
-        <aside><h3>Thông tin sách</h3><dl>{[['Tác giả',p.author],...(featuredBook?featuredSpecs:[['Thể loại',p.category?.name],['Mã sách',p.id]])].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></aside></div>
+        <aside><h3>Thông tin sách</h3><dl>{[['Tác giả',p.author],...(featuredBook?featuredSpecs:[['Thể loại',p.category?.name],['Mã sách',p.id],['ISBN',p.isbn],['Nhà xuất bản',p.publisher?.name],['Năm xuất bản',p.details?.year],['Số trang',p.details?.pages],['Trọng lượng (g)',p.details?.weight],['Kích thước',p.details?.dimensions],['Ngôn ngữ',p.details?.language],['Loại bìa',p.details?.binding]])].filter(([,value])=>value).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></aside></div>
     </div></section>
-    {featuredBook && <Reviews/>}<Related id={p.id}/>
+    {p.id?<ReaderReviews id={p.id} user={user}/>:featuredBook&&<Reviews/>}<Related id={p.id}/>
   </>;
 }
 export function FeaturedDetail(props) {

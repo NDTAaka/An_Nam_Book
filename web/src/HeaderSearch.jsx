@@ -15,7 +15,10 @@ export default function HeaderSearch({ query, open, show, close, trigger }) {
     let current = true;
     const timer = setTimeout(() => {
       api('/search?' + new URLSearchParams({ q: term })).then(
-        data => { if (current) setResponse({ term, data }); },
+        data => { if (current) {
+          setResponse({term,data});
+          if(term)api('/events','POST',{type:'search',keyword:term,eventId:crypto.randomUUID()}).catch(()=>{});
+        } },
         e => { if (current) setResponse({ term, error: e.message }); });
     }, term ? 250 : 0);
     return () => { clearTimeout(timer); current = false; };

@@ -67,7 +67,17 @@ try {
   assert.equal(await db.event.count({ where: { orderId: twins[0].id, type: 'purchase' } }), 1);
   await success(admin('/admin/orders/' + twins[0].id, 'PATCH', { status: 'confirmed' }));
   assert.equal((await loser('/orders/' + twins[0].id + '/cancel', 'POST')).status, 409);
-  await success(admin('/admin/orders/' + twins[0].id, 'PATCH', { status: 'completed' }));
+  const orderPath = '/admin/orders/' + twins[0].id;
+  assert.equal((await admin(orderPath, 'PATCH', { status: 'completed' })).status, 409);
+  for (const status of ['preparing','shipping','delivered','completed']) {
+    const updated = await success(admin(orderPath, 'PATCH', { status }));
+    assert.equal(updated.status, status);
+  }
+  const detail = await success(admin(orderPath));
+  assert.match(detail.code, /^ANS-\d{8}-\d{4,}$/);
+  assert.equal(detail.payment, 'paid');
+  assert.equal(detail.history.length, 6);
+  assert.equal(await db.movement.count({ where: { orderId: detail.id, kind: 'sale' } }), detail.items.length);
   const imp = { type: 'impression', eventId: randomUUID(), productId: 'S003', position: 2, version: 'popular-v1' };
   await success(a('/events', 'POST', imp));
   assert.equal((await success(a('/events', 'POST', imp))).created, false);

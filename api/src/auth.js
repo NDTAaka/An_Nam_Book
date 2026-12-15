@@ -40,7 +40,7 @@ export async function sessionUser(token) {
   catch { return null; }
   if (!Number.isInteger(claims.exp) || typeof claims.sub !== 'string') return null;
   const session = await db.loginSession.findUnique({ where: { tokenHash: digest(token) }, include: { user: true } });
-  return session?.userId === claims.sub && session.expiresAt > new Date() ? session.user : null;
+  return session?.userId === claims.sub && !session.user.locked && session.expiresAt > new Date() ? session.user : null;
 }
 
 // A fixed window per key, shared by all API processes. Commit before reporting a limit.
@@ -185,7 +185,7 @@ export function installAuth(api) {
     const result = await db.$transaction(async tx => {
       await lockEmail(tx, email);
       const user = await tx.user.findUnique({ where: { email } });
-      if (!user || !await matches(password, user.passwordHash)) fail(401, 'Email hoặc mật khẩu chưa đúng.');
+      if (!user || user.locked || !await matches(password, user.passwordHash)) fail(401, 'Email hoặc mật khẩu chưa đúng.');
       const token = jwt.sign({}, jwtKey, { algorithm: 'HS256', issuer, audience, subject: user.id,
         jwtid: randomUUID(), expiresIn: '15m' });
       if (req.token) await tx.loginSession.deleteMany({ where: { tokenHash: digest(req.token) } });

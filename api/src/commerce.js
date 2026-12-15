@@ -2,16 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { db } from '../prisma/store.js';
 import { digest, fail, string, number } from './security.js';
 import { addAddress, destination, lockUser, ownedAddress, isCurrent } from './addresses.js';
+import { pricing, audit, movement, identity, optional, oneOf } from './operations.js';
 import { record } from './events.js';
 
 export const withLines = { items: { orderBy: { productId: 'asc' } } };
-export async function getCart(id, tx = db) {
-  const items = await tx.cartItem.findMany({ where: { userId: id }, include: { product: true },
+export async function getCart(id, tx = db, coupon, lock=false) {
+  const items = await tx.cartItem.findMany({ where: { userId: id }, include: { product: {include:{category:true}} },
   orderBy: { productId: 'asc' } });
-  const total = items.reduce((s, i) => s + i.product.price * i.quantity, 0);
-  const quote = digest(JSON.stringify(items.map(({ productId, product, quantity }) =>
-    [productId, quantity, product.price, product.stock, product.visible])));
-  return { items, subtotal: total, shippingFee: 0, total, quote };
+  const totals=await pricing(tx,id,items,coupon,lock);
+  const quote=digest(JSON.stringify([totals,items.map(({productId,product,quantity})=>
+    [productId,quantity,product.price,product.stock,product.visible])]));
+  return {items,...totals,quote};
 }
 export async function changeCart(req, mode) {
   const userId = req.user.id,
@@ -30,7 +31,12 @@ export async function changeCart(req, mode) {
         return getCart(userId, tx);
       }
     }
-    if (mode === 'delete') await tx.cartItem.deleteMany({ where: { userId, productId } });
+    if (mode === 'delete') {
+      if(old) {
+        await tx.cartItem.delete({where:key});
+        await record(tx,req,{id:randomUUID(),type:'remove_cart',productId});
+      }
+    }
     else {
       if (mode === 'set' && !old) fail(404, 'Sách không có trong giỏ.');
       const product = await tx.product.findUnique({ where: { id: productId } });
@@ -64,7 +70,7 @@ export async function checkout(req) {
     // Keep the reviewed price, stock and visibility stable through the purchase.
     await tx.$queryRaw`SELECT p.id FROM "Product" p JOIN "CartItem" c ON c."productId"=p.id
       WHERE c."userId"=${userId} ORDER BY p.id FOR UPDATE OF p`;
-    const cart = await getCart(userId, tx);
+    const cart = await getCart(userId, tx, req.body.coupon,true);
     if (cart.quote !== req.body.quote || !cart.items.length ||
         cart.items.some(i => !i.product.visible || i.product.stock < i.quantity))
       throw Object.assign(Error('Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi đặt.'), { status: 409, cart });
@@ -79,12 +85,16 @@ export async function checkout(req) {
       const changed = await tx.product.updateMany({ where: { id: productId, visible: true, stock: { gte: quantity } },
         data: { stock: { decrement: quantity } } });
       if (!changed.count) fail(409, 'Sách ' + productId + ' đã hết hoặc không đủ số lượng.');
-      items.push({ productId, quantity, price: product.price, title: product.name });
+      items.push({productId,quantity,price:product.price,title:product.name,cost:product.cost,
+        coverUrl:product.coverUrl,categoryName:product.category.name});
     }
-    const total = items.reduce((s, i) => s + i.price * i.quantity, 0);
+    const {total,shippingFee,discount,coupon,shippingDiscount}=cart;
     number(total, 0, 2147483647, 'tổng đơn hàng');
-    const order = await tx.order.create({ data: { userId, requestId, recipient, address, phone, note, total,
+    const order = await tx.order.create({ data: { userId, requestId, recipient, address, phone, note, total,shippingFee,discount,coupon,shippingDiscount,
+        history:{create:{actor:identity(req.user),status:'pending',payment:'unpaid',note:'Đặt hàng'}},
         items: { create: items } }, include: withLines });
+    await tx.movement.createMany({data:cart.items.map(i=>({productId:i.productId,before:i.product.stock,
+      delta:-i.quantity,after:i.product.stock-i.quantity,kind:'sale',reason:'Đặt hàng',actor:identity(req.user),orderId:order.id}))});
     await record(tx, req, { id: randomUUID(), type: 'purchase', orderId: order.id });
     await tx.cartItem.deleteMany({ where: { userId } });
     return order;
@@ -96,17 +106,36 @@ export async function transition(req, status, manage = false) {
     await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id"=${id} FOR UPDATE`;
     const order = await tx.order.findUnique({ where: { id }, include: withLines });
     if (!order || (!manage && order.userId !== req.user.id)) fail(404, 'Không tìm thấy đơn.');
-    if (status === order.status) return order;
-    const allowed = { pending: ['cancelled', 'confirmed'], confirmed: ['completed'] };
-    if (!allowed[order.status]?.includes(status)) fail(409, 'Chuyển trạng thái không hợp lệ.');
-    if (status === 'cancelled') {
-      for (const item of order.items) {
-        await tx.product.update({
-          where: { id: item.productId },
-          data: { stock: { increment: item.quantity } },
-        });
+    status ??= order.status;
+    const allowed = {
+      pending:['confirmed','cancelled'], confirmed:['preparing','cancelled'],
+      preparing:['shipping','cancelled'], shipping:['delivered','returned'], delivered:['completed','returned'], completed:['returned']
+    };
+    const changed=status!==order.status;
+    if (changed && ((!manage && order.status!=='pending') || !allowed[order.status]?.includes(status)))
+      fail(409,'Chuyển trạng thái không hợp lệ.');
+    const data={status};
+    if(manage) {
+      for(const key of ['carrier','tracking']) if(req.body[key]!==undefined) data[key]=optional(req.body[key],'vận chuyển');
+      if(req.body.payment) data.payment=oneOf(req.body.payment,['paid','unpaid','refunded']);
+    }
+    const reverse=['cancelled','returned'].includes(status);
+    if(changed && status==='completed') data.payment='paid';
+    if(reverse && order.payment==='paid') data.payment='refunded';
+    const payment=data.payment||order.payment;
+    if((payment==='refunded' && (!reverse || order.payment==='unpaid')) || (payment==='paid' && reverse) ||
+       (payment==='unpaid' && order.payment!=='unpaid')) fail(409,'Trạng thái thanh toán không hợp lệ.');
+    if(Object.keys(data).every(key=>order[key]===data[key])) return order;
+    const reason=manage && reverse && changed ? string(req.body.reason,'lý do hủy hoặc hoàn',500) : '';
+    if(changed && reverse) {
+      for(const item of order.items) {
+        const book=await tx.product.update({where:{id:item.productId},data:{stock:{increment:item.quantity}}});
+        await movement(tx,req.user,item.productId,book.stock-item.quantity,item.quantity,'return',reason||'Khách hủy đơn',id);
       }
     }
-    return tx.order.update({ where: { id }, data: { status }, include: withLines });
-  });
+    const note=[reason, data.carrier,data.tracking].filter(Boolean).join(' · ') || (changed?'Chuyển trạng thái':'Cập nhật đơn');
+    if(manage) await audit(tx,req.user,'Cập nhật đơn',order.code||id);
+    data.history={create:{actor:identity(req.user),status,payment,note}};
+    return tx.order.update({where:{id},data,include:withLines});
+  },{timeout:15000});
 }

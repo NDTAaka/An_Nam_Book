@@ -3,8 +3,9 @@ import { recordSearchClick, Book, go, Result, useLoad } from './ui.jsx';
 
 export function newReleases(books) {
   const today = new Date(Date.now()+7*3600000).toISOString().slice(0,10);
-  return books.filter(b=>b.releasedAt && b.releasedAt.slice(0,10)<=today)
-    .sort((a,b)=>b.releasedAt.localeCompare(a.releasedAt) || a.name.localeCompare(b.name,'vi'));
+  return books.filter(b=>b.isNew || (b.releasedAt && b.releasedAt.slice(0,10)<=today))
+    .map(b=>({...b,releasedAt:b.releasedAt||b.createdAt||today}))
+    .sort((a,b)=>Number(b.isNew)-Number(a.isNew) || b.releasedAt.localeCompare(a.releasedAt) || a.name.localeCompare(b.name,'vi'));
 }
 const formatDay = date => date.slice(0,10).split('-').reverse().join('/');
 function CategorySelect({ categories, value, onChange }) {

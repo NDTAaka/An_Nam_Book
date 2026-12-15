@@ -15,7 +15,7 @@ async function login(p, email) {
   await p.getByLabel('Email').fill(email);
   await p.getByLabel('Mật khẩu').fill(process.env.DEMO_PASSWORD);
   await p.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await p.locator('.cart-count').waitFor();
+  await p.locator('.cart-count, .ans .rail').first().waitFor();
 }
 try {
   const anon = await page();
@@ -62,9 +62,9 @@ try {
   await checkoutFlow(buyer, host);
   const admin = await page();
   await login(admin, 'admin@demo.test');
-  await admin.getByRole('link', { name: 'Phân tích hành vi và hiệu quả gợi ý', exact: true }).click();
+  await admin.getByRole('link', { name: 'Phân tích hành vi', exact: true }).click();
   await admin.getByRole('heading', { name: 'Phễu mua hàng' }).waitFor();
-  await admin.getByText('purchase', { exact: true }).first().waitFor();
+  await admin.getByText('Đặt hàng thành công', { exact: true }).first().waitFor();
   await admin.goto(host + '/#/sach/S001');
   await admin.reload();
   await admin.getByRole('heading', { name: 'Tên kiểm tra từ PostgreSQL', exact: true }).waitFor();

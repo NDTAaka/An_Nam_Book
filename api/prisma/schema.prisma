@@ -6,11 +6,37 @@ datasource db {
   url = env("DATABASE_URL")
 }
 model Category {
+  parentId String?
+  parent Category? @relation("Tree", fields:[parentId],references:[id])
+  children Category[] @relation("Tree")
+  visible Boolean @default(true)
+  position Int @default(0)
+  image String?
+  description String?
   id String @id
   name String @unique
   products Product[]
 }
 model Product {
+  slug String? @unique
+  isbn String? @unique
+  authors Author[]
+  publisherId String?
+  publisher Publisher? @relation(fields:[publisherId],references:[id])
+  listPrice Int?
+  cost Int?
+  coverUrl String?
+  gallery String[] @default([])
+  details Json @default("{}")
+  featured Boolean @default(false)
+  isNew Boolean @default(false)
+  deletedAt DateTime?
+  createdAt DateTime? @default(now()) @db.Timestamptz(3)
+  minStock Int?
+  movements Movement[]
+  reviews Review[]
+  @@index([categoryId,visible,price])
+  @@index([stock])
   id String @id
   name String
   author String
@@ -22,10 +48,16 @@ model Product {
   stock Int
   visible Boolean @default(true)
   cartItems CartItem[]
+  favorites Favorite[]
   orderItems OrderItem[]
   events Event[]
 }
 model User {
+  createdAt DateTime? @default(now()) @db.Timestamptz(3)
+  locked Boolean @default(false)
+  lockReason String?
+  reviews Review[]
+  @@index([role,locked])
   id String @id @default(uuid())
   email String @unique
   emailVerified Boolean @default(false)
@@ -39,6 +71,7 @@ model User {
   revision Int @default(0)
   sessions LoginSession[]
   cart CartItem[]
+  favorites Favorite[]
   orders Order[]
   events Event[]
 }
@@ -85,6 +118,13 @@ model AuthQuota {
   expiresAt DateTime @db.Timestamptz(3)
   @@index([expiresAt])
 }
+model Favorite {
+  userId String
+  productId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  @@id([userId, productId])
+}
 model CartItem {
   userId String
   productId String
@@ -94,6 +134,18 @@ model CartItem {
   @@id([userId, productId])
 }
 model Order {
+  code String? @unique
+  payment String @default("unpaid")
+  method String @default("COD")
+  carrier String?
+  tracking String?
+  shippingFee Int @default(0)
+  discount Int @default(0)
+  shippingDiscount Int @default(0)
+  coupon String?
+  history History[]
+  @@index([status,createdAt])
+  @@index([coupon,userId])
   id String @id @default(uuid())
   userId String
   user User @relation(fields: [userId], references: [id])
@@ -110,6 +162,9 @@ model Order {
   @@unique([userId, requestId])
 }
 model OrderItem {
+  cost Int?
+  coverUrl String?
+  categoryName String?
   orderId String
   productId String
   order Order @relation(fields: [orderId], references: [id])
@@ -120,6 +175,8 @@ model OrderItem {
   @@id([orderId, productId])
 }
 model Event {
+  keyword String?
+  results Int?
   id String @id
   type String
   userId String?
@@ -139,4 +196,118 @@ model Event {
   @@index([userId, at])
   @@index([sessionId, at])
   @@index([impressionId])
+}
+
+model Author {
+  id String @id @default(uuid())
+  name String @unique
+  products Product[]
+  position Int @default(0)
+  visible Boolean @default(true)
+  image String?
+  description String?
+}
+model Publisher {
+  id String @id @default(uuid())
+  name String @unique
+  products Product[]
+  position Int @default(0)
+  visible Boolean @default(true)
+  image String?
+  description String?
+}
+model History {
+  id String @id @default(uuid())
+  orderId String
+  order Order @relation(fields:[orderId],references:[id])
+  actor String
+  status String
+  payment String
+  note String
+  at DateTime @default(now()) @db.Timestamptz(3)
+  @@index([orderId,at])
+}
+model Movement {
+  id String @id @default(uuid())
+  productId String
+  product Product @relation(fields:[productId],references:[id])
+  before Int
+  delta Int
+  after Int
+  kind String
+  actor String
+  reason String
+  orderId String?
+  at DateTime @default(now()) @db.Timestamptz(3)
+  @@index([productId,at])
+  @@index([at])
+}
+model Audit {
+  id String @id @default(uuid())
+  actor String
+  action String
+  target String
+  at DateTime @default(now()) @db.Timestamptz(3)
+  @@index([at])
+}
+model Coupon {
+  id String @id @default(uuid())
+  code String @unique
+  kind String
+  value Int
+  minimum Int
+  maximum Int?
+  quota Int
+  perUser Int
+  start DateTime @db.Timestamptz(3)
+  end DateTime @db.Timestamptz(3)
+  visible Boolean @default(true)
+  books String[]
+  categories String[]
+}
+model Review {
+  id String @id @default(uuid())
+  productId String
+  product Product @relation(fields:[productId],references:[id])
+  userId String
+  user User @relation(fields:[userId],references:[id])
+  stars Int
+  content String
+  reply String?
+  visible Boolean @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([productId,userId])
+}
+model Banner {
+  id String @id @default(uuid())
+  title String
+  description String?
+  image String
+  link String
+  start DateTime @db.Timestamptz(3)
+  end DateTime @db.Timestamptz(3)
+  position Int
+  visible Boolean @default(true)
+}
+model Post {
+  id String @id @default(uuid())
+  slug String @unique
+  title String
+  tag String
+  image String?
+  summary String
+  content String
+  seoTitle String?
+  seoDescription String?
+  visible Boolean @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+model Media {
+  id String @id
+  mime String
+  data Bytes
+}
+model Settings {
+  id Int @id
+  data Json
 }

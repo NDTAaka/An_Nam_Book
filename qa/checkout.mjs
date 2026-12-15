@@ -113,7 +113,7 @@ export async function checkoutFlow(buyer, host, email = 'ban2@demo.test') {
   await card('Địa chỉ sau khi mua '+mark).getByRole('button',{name:'Xóa'}).click();
   await card('Địa chỉ sau khi mua '+mark).waitFor({state:'detached'});
   await buyer.locator('.account-sidebar').getByRole('link',{name:'Đơn hàng của tôi'}).click();
-  await link(orderUrl.split('/').pop());
+  await buyer.locator('.purchase-card a[href="'+new URL(orderUrl).pathname+'"]').click();
   await buyer.getByText(new RegExp('Ngõ 12 '+mark)).waitFor();
   assert.doesNotMatch(await buyer.locator('main').innerText(), /Địa chỉ sau khi mua/);
   console.log('PASS Chromium · JWT, hồ sơ, hai địa chỉ, tìm không dấu, đổi tỉnh, địa chỉ thôn, giỏ mobile và reload, COD, retry, bản chụp đơn.');

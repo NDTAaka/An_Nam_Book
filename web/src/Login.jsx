@@ -44,7 +44,9 @@ export default function Login({ mode, next, onUser, completed }) {
   }
   async function submit(data) {
     if (login) {
-      onUser(await api('/login', 'POST', data));
+      const account=await api('/login','POST',data);
+      onUser(account);
+      if(next==='/' && account.role!=='customer') return go('/admin');
       go(next?.startsWith('/') ? next : '/');
     } else if (step === 'email') return send();
     else if (step === 'code') {

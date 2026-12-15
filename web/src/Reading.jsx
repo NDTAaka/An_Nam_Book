@@ -1,4 +1,10 @@
-import React from 'react';
+import React, {useContext} from 'react';
+export const Shop = React.createContext({config:{},posts:[],banners:[]});
+export function useStories(){
+  const {posts}=useContext(Shop);
+  return [...posts.map(p=>({...p,date:p.createdAt.slice(0,10),cover:p.image,image:'hero',paragraphs:p.content.split('\n')})),
+    ...stories.filter(s=>!posts.some(p=>p.slug===s.slug))];
+}
 
 export const stories = [
   {
@@ -39,18 +45,20 @@ function StoryMeta({ story }) {
 }
 function StoryCard({ story, featured }) {
   return <article className={featured ? 'lead-story' : 'news-card'}>
-    <a href={articleUrl(story)} aria-label={story.title}><img src={'/art/'+story.image+'.png'} alt=""/></a>
+    <a href={articleUrl(story)} aria-label={story.title}><img src={story.cover||'/art/'+story.image+'.png'} alt=""/></a>
     <div><StoryMeta story={story}/><h2><a href={articleUrl(story)}>{story.title}</a></h2>
       <p>{story.summary}</p>{featured && <a className="button" href={articleUrl(story)}>Đọc bài nổi bật</a>}</div>
   </article>;
 }
 export function Journal({ slug }) {
+  const stories=useStories();
   if (slug) {
     const story = stories.find(item => item.slug === slug);
     if (!story) return <p className="notice">Không tìm thấy bài viết. <a href="/tin-sach">Về Tin sách</a></p>;
     return <article className="reading-column"><a className="back-link" href="/tin-sach">← Tin sách</a>
       <StoryMeta story={story}/><h1>{story.title}</h1><p className="intro">{story.summary}</p>
-      <img src={'/art/'+story.image+'.png'} alt=""/>{story.paragraphs.map(t=><p key={t}>{t}</p>)}</article>;
+      <title>{story.seoTitle||story.title}</title><meta name="description" content={story.seoDescription||story.summary}/>
+      <img src={story.cover||'/art/'+story.image+'.png'} alt=""/>{story.paragraphs.map((t,i)=><p key={i}>{t}</p>)}</article>;
   }
   return <><h1>Tin sách</h1><StoryCard story={stories[0]} featured/>
     <section className="more-news"><h2>Góc nhỏ dành cho người đọc</h2><div className="news-grid">

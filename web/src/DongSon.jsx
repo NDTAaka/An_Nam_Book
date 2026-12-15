@@ -18,26 +18,35 @@ export function LacBird() {
 
 export function DrumFace() {
   const id = useId();
-  // The narrow viewport reveals the left segment of a 312-unit drum face.
-  return <svg className="ornament drum-face" viewBox="0 0 120 320" aria-hidden="true" focusable="false">
+  return <svg className="ornament drum-face" viewBox="0 0 320 320" aria-hidden="true" focusable="false">
     <defs>
       <g id={id + '-bird'} transform="translate(-24 -123) rotate(4) scale(.85)"><BirdShape/></g>
       <path id={id + '-ray'} d="M0 -73 9 -35 0 -25 -9 -35Z M0 -66 -6 -36 0 -40Z" fillRule="evenodd"/>
       <path id={id + '-tooth'} d="m-5 -150 5 9 5 -9Z" fill="none" stroke="currentColor"/>
     </defs>
-    <g transform="translate(158 160)" fill="currentColor">
-      <g fill="none" stroke="currentColor">
-        {[156,153,139,136,132,94,91,80,77].map(r => <circle key={r} r={r}/>)}
+    <g transform="translate(160 160)" fill="currentColor">
+      <g fill="none" stroke="currentColor" opacity=".85">
+        <circle r="156" strokeWidth="2"/>
+        <circle r="153"/>
+      </g>
+      <g fill="none" stroke="currentColor" opacity=".46">
+        {[139,136,132,94,91,80,77].map(r => <circle key={r} r={r}/>)}
         <circle r="85" strokeWidth="3" strokeDasharray="1.3 4"/>
         <circle r="128" strokeWidth="1.5" strokeDasharray="2 5"/>
       </g>
-      {Array.from({length: 72}, (_, i) =>
-        <use key={i} href={'#' + id + '-tooth'} transform={`rotate(${i * 5})`}/>)}
-      {Array.from({length: 12}, (_, i) =>
-        <use key={i} href={'#' + id + '-bird'} transform={`rotate(${i * 30})`}/>)}
-      {Array.from({length: 14}, (_, i) =>
-        <use key={i} href={'#' + id + '-ray'} transform={`rotate(${i * 360 / 14})`}/>)}
-      <circle r="33"/>
+      <g opacity=".52">
+        {Array.from({length: 72}, (_, i) =>
+          <use key={i} href={'#' + id + '-tooth'} transform={`rotate(${i * 5})`}/>)}
+      </g>
+      <g opacity=".94">
+        {Array.from({length: 12}, (_, i) =>
+          <use key={i} href={'#' + id + '-bird'} transform={`rotate(${i * 30})`}/>)}
+      </g>
+      <g opacity=".88">
+        {Array.from({length: 14}, (_, i) =>
+          <use key={i} href={'#' + id + '-ray'} transform={`rotate(${i * 360 / 14})`}/>)}
+        <circle r="33"/>
+      </g>
     </g>
   </svg>;
 }

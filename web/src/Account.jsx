@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Field, Result, api, useAction, useLoad } from './ui.jsx';
 import { AddressForm, DeliveryText, draftAddress } from './AddressForm.jsx';
 import { Orders } from './Orders.jsx';
+import { Favorites, Heart } from './Favorites.jsx';
 import { ProfileFields } from './ProfileFields.jsx';
 
 function Profile({ user, onProfile }) {
@@ -64,11 +65,11 @@ function AddressBook({ user }) {
     <p role="status">{action.message}</p></section>;
 }
 export default function Account({ tab, user, onProfile, signedOut }) {
-  const tabs = [['thong-tin','Hồ sơ cá nhân'],['dia-chi','Sổ địa chỉ'],['mat-khau','Đổi mật khẩu'],['don-mua','Đơn hàng của tôi']];
+  const tabs = [['thong-tin','Hồ sơ cá nhân'],['dia-chi','Sổ địa chỉ'],['yeu-thich','Yêu thích'],['don-mua','Đơn hàng của tôi'],['mat-khau','Đổi mật khẩu']];
   return <><h1>Tài khoản</h1><div className="account-layout">
     <nav className="account-sidebar" aria-label="Tài khoản"><h2>{user.name}</h2>{tabs.map(([id,label]) =>
-      <a key={id} href={'/tai-khoan?muc='+id} aria-current={(tab || 'thong-tin') === id ? 'page' : undefined}>{label}</a>)}</nav>
-    <div>{tab === 'don-mua' ? <Orders embedded/> : tab === 'dia-chi' ? <AddressBook user={user}/> :
+      <a key={id} href={'/tai-khoan?muc='+id} aria-current={(tab || 'thong-tin') === id ? 'page' : undefined}>{id === 'yeu-thich' && <Heart/>}{label}</a>)}</nav>
+    <div>{tab === 'yeu-thich' ? <Favorites key={user.id}/> : tab === 'don-mua' ? <Orders embedded/> : tab === 'dia-chi' ? <AddressBook user={user}/> :
       tab === 'mat-khau' ? <ChangePassword signedOut={signedOut}/> : <Profile user={user} onProfile={onProfile}/>}</div>
   </div></>;
 }

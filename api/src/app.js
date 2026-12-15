@@ -11,17 +11,29 @@ import { installAuth, sessionUser } from './auth.js';
 import { findBooks, discovery } from './search.js';
 import { installAccount } from './addresses.js';
 
+import { installPublic,installContent } from './content.js';
+import { installCatalog } from './catalog.js';
+import { installManagement } from './management.js';
+import { audit, guard, invalidate, settings } from './operations.js';
+import { lowStock, statistics } from './statistics.js';
+
 export const app = express();
 const api = express.Router();
 if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use('/api', api);
-api.use(express.json({ limit: '32kb' }));
+api.use(express.json({ limit: '2mb' }));
 api.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
   if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && (req.headers['sec-fetch-site'] === 'cross-site' || req.get('X-An-Nam-Request') !== '1')) return res.status(
     403).json({ error: 'Nguồn yêu cầu không hợp lệ.' });
   req.body ??= {};
+  const send=res.json.bind(res);
+  res.json=body=>{
+    if(req.method!=='GET' && res.statusCode<400) void invalidate(/^\/api\/(admin|orders)(\/|$)/i.test(req.originalUrl));
+    if(!req.originalUrl.startsWith('/api/admin/'))body=JSON.parse(JSON.stringify(body,(k,v)=>k==='cost'?undefined:v));
+    return send(body);
+  };
   next();
 });
 api.get('/health', (_req, res) => res.json({ status: 'ok' }));
@@ -39,21 +51,21 @@ api.use(async (req, res, next) => {
   }
   req.token = cookies.session;
   if (req.token) req.user = await sessionUser(req.token);
-  if (req.method === 'GET') await db.$transaction(tx => touch(tx, req.visitor));
+  if (req.method === 'GET' && !req.path.startsWith('/admin/') && !req.path.startsWith('/media/')) await db.$transaction(tx => touch(tx, req.visitor));
   next();
 });
 
 function customer(req, _res, next) { if (!req.user) fail(401, 'Vui lòng đăng nhập.');
   next(); }
 
-function admin(req, _res, next) { if (req.user.role !== 'admin') fail(403, 'Chỉ dành cho quản trị viên.');
-  next(); }
+
 api.get('/session', async (req, res) => {
   res.json({ user: req.user ? publicUser(req.user) : null });
 });
 installAuth(api);
 installAccount(api, customer);
-api.get('/categories', async (_req, res) => res.json(await db.category.findMany({ orderBy: { name: 'asc' } })));
+installPublic(api,customer);
+api.get('/categories', async (_req, res) => res.json(await db.category.findMany({where:{visible:true},orderBy:[{position:'asc'},{name:'asc'}]})));
 api.get('/products', async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 180),
     categoryId = String(req.query.category || '');
@@ -66,7 +78,7 @@ api.get('/search', async (req, res) => {
   res.json(term ? { categories: [], books: await findBooks(term, '', 6) } : await discovery());
 });
 api.get('/products/:id', async (req, res) => {
-  const product = await db.product.findFirst({ where: { id: req.params.id, visible: true }, include: { category: true } });
+  const product = await db.product.findFirst({ where: { id: req.params.id, visible: true }, include: { category: true,publisher:true } });
   if (!product) fail(404, 'Không tìm thấy sách.');
   res.json(product);
 });
@@ -89,6 +101,15 @@ api.get('/bestsellers', async (req, res) => {
 });
 api.post('/events', async (req, res) => {
   const { type } = req.body;
+  if(['visit','checkout','search'].includes(type)){
+    const data={id:string(req.body.eventId,'mã sự kiện'),type};
+    if(type==='search'){
+      const term=string(req.body.keyword,'từ khóa').toLowerCase().replace(/\s+/g,' ');
+      if(!/^[\p{L}\p{M}\d .'-]{1,80}$/u.test(term)||/(?:\d[ .-]*){7}/.test(term))return res.json({created:false});
+      data.keyword=term;data.results=(await findBooks(term,'',1)).length;
+    }
+    return res.json({created:await db.$transaction(tx=>record(tx,req,data))});
+  }
   if (!['view_product', 'impression', 'click', 'search_click'].includes(type)) fail(400, 'Loại sự kiện không hợp lệ.');
   const data = { type, id: string(req.body.eventId, 'mã sự kiện'), productId: string(req.body.productId, 'mã sách') };
   if (type === 'impression') Object.assign(data, { position: number(req.body.position, 1, 5, 'vị trí'), version: string(req
@@ -101,7 +122,30 @@ api.post('/events', async (req, res) => {
   });
   res.json({ created });
 });
-api.get('/cart', customer, async (req, res) => res.json(await getCart(req.user.id)));
+api.get('/favorites', customer, async (req, res) => {
+  res.json(await db.product.findMany({
+    where: { visible: true, favorites: { some: { userId: req.user.id } } },
+    include: { category: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }]
+  }));
+});
+api.get('/favorites/:id', customer, async (req, res) => {
+  const item = await db.favorite.findUnique({ where: { userId_productId: { userId: req.user.id, productId: req.params.id } } });
+  res.json({ favorite: Boolean(item) });
+});
+api.put('/favorites/:id', customer, async (req, res) => {
+  const productId = req.params.id;
+  if (!await db.product.findFirst({ where: { id: productId, visible: true }, select: { id: true } })) fail(404, 'Không tìm thấy sách.');
+  await db.$transaction(async tx=>{
+    const saved=await tx.favorite.createMany({data:[{userId:req.user.id,productId}],skipDuplicates:true});
+    if(saved.count)await record(tx,req,{id:randomUUID(),type:'favorite',productId});
+  });
+  res.json({ favorite: true });
+});
+api.delete('/favorites/:id', customer, async (req, res) => {
+  await db.favorite.deleteMany({ where: { userId: req.user.id, productId: req.params.id } });
+  res.json({ favorite: false });
+});
+api.get('/cart', customer, async (req, res) => res.json(await getCart(req.user.id,db,req.query.coupon)));
 for (const [method, mode] of [
     ['post', 'add'],
     ['put', 'set'],
@@ -115,6 +159,7 @@ api.get('/orders/request/:requestId', customer, async (req, res) => {
   res.json({ order });
 });
 api.get('/orders', customer, async (req, res) => res.json(await db.order.findMany({ where: { userId: req.user.id },
+  include: { items: { ...withLines.items, include: { product: { select: { author: true, categoryId: true } } } } },
   orderBy: { createdAt: 'desc' } })));
 api.get('/orders/:id', customer, async (req, res) => {
   const order = await db.order.findFirst({ where: { id: req.params.id, userId: req.user.id }, include: withLines });
@@ -122,45 +167,44 @@ api.get('/orders/:id', customer, async (req, res) => {
   res.json(order);
 });
 api.post('/orders/:id/cancel', customer, async (req, res) => res.json(await transition(req, 'cancelled')));
-api.use('/admin', customer, admin);
+api.use('/admin',customer,guard);
+api.get(['/admin/dashboard','/admin/reports','/admin/analytics'],statistics);
+api.get('/admin/alerts',async(req,res)=>{
+  const [low,pending,config]=await Promise.all([lowStock(),db.order.count({where:{status:'pending'}}),settings()]);
+  res.json({threshold:config.minStock??5,low:low.length,pending,enabled:config.notifications!==false});
+});
 api.get('/admin/overview', async (_req, res) => {
   const [products, customers, pending] = await Promise.all([
     db.product.count(), db.user.count({ where: { role:'customer' } }), db.order.count({ where: { status:'pending' } }),
   ]);
   res.json({ products, customers, pending });
 });
-api.get('/admin/customers', async (_req, res) => res.json(await db.user.findMany({
-  where: { role:'customer' }, select: { id:true, name:true, email:true, _count:{ select:{orders:true} } },
-  orderBy: [{name:'asc'},{id:'asc'}],
-})));
-api.get('/admin/products', async (_req, res) => res.json(await db.product.findMany({ include: { category: true },
-  orderBy: { id: 'asc' } })));
-async function productData(raw) {
-  const categoryId = string(raw.categoryId, 'thể loại');
-  if (!await db.category.findUnique({ where: { id: categoryId } })) fail(400, 'Thể loại chưa tồn tại.');
-  if (typeof raw.visible !== 'boolean') fail(400, 'Trạng thái hiển thị không hợp lệ.');
-  let releasedAt;
-  if (raw.releasedAt !== undefined) {
-    releasedAt = raw.releasedAt ? new Date(raw.releasedAt + 'T00:00:00.000Z') : null;
-    if (releasedAt && (!Number.isFinite(+releasedAt) || releasedAt.toISOString().slice(0,10) !== raw.releasedAt))
-      fail(400, 'Ngày phát hành không hợp lệ.');
-  }
-  return { name: string(raw.name, 'tên sách'), author: string(raw.author, 'tác giả'), description: string(raw.description,
-      'mô tả', 4000), categoryId, price: number(raw.price, 0, 100000000, 'giá'), stock: number(raw.stock, 0, 1000000,
-      'tồn kho'), visible: raw.visible, releasedAt };
-}
-api.post('/admin/products', async (req, res) => {
-  const id = string(req.body.id, 'mã sách', 60);
-  if (!/^[A-Za-z0-9_-]+$/.test(id)) fail(400, 'Mã sách chỉ gồm chữ Latin, số, gạch ngang hoặc gạch dưới.');
-  res.status(201).json(await db.product.create({ data: { id, ...await productData(req.body) } }));
+installCatalog(api);
+installContent(api);
+api.get('/admin/recommendations',async(req,res)=>{
+  const user=req.query.userId?await db.user.findFirstOrThrow({where:{id:string(req.query.userId,'khách hàng'),role:'customer'}}):null;
+  const [service,products,events,preview,history]=await Promise.all([
+    fetch(new URL('/health',process.env.AI_URL||'http://127.0.0.1:8000'),{signal:AbortSignal.timeout(2000)}).then(r=>r.ok?r.json():null).catch(()=>null),
+    db.product.count(),db.event.count({where:{type:{in:['view_product','add_to_cart','purchase']}}}),
+    recommendations(user),
+    db.audit.findMany({where:{action:'Huấn luyện TF-IDF'},orderBy:{at:'desc'},take:20})
+  ]);
+  res.json({service,products,events,preview,history});
 });
-api.put('/admin/products/:id', async (req, res) => res.json(await db.product.update({ where: { id: req.params.id },
-  data: await productData(req.body) })));
-api.get('/admin/orders', async (_req, res) => res.json(await db.order.findMany({ orderBy: { createdAt: 'desc' },
-  include: { user: { select: { name: true } } } })));
-api.get('/admin/orders/:id', async (req, res) => res.json(await db.order.findUniqueOrThrow({
-  where: { id: req.params.id }, include: withLines })));
-api.patch('/admin/orders/:id', async (req, res) => res.json(await transition(req, req.body.status, true)));
+api.post('/admin/recommendations/refit',async(req,res)=>{
+  const products=await db.product.findMany({include:{category:true},orderBy:{id:'asc'}});
+  if(!products.length)fail(409,'Chưa đủ dữ liệu sách.');
+  const documents=products.map(p=>({id:p.id,category:p.category.name,description:p.description,author:p.author}));
+  const response=await fetch(new URL('/internal/refit',process.env.AI_URL||'http://127.0.0.1:8000'),{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(documents),signal:AbortSignal.timeout(15000)
+  }).catch(()=>null);
+  if(!response?.ok)fail(503,'Dịch vụ chưa sẵn sàng.');
+  const result=await response.json();
+  await audit(db,req.user,'Huấn luyện TF-IDF',result.products+' đầu sách · '+result.features+' đặc trưng');
+  res.json(result);
+});
+installManagement(api);
+api.get('/admin/products',async(req,res)=>res.json(await db.product.findMany({include:{category:true},orderBy:{id:'asc'}})));
 api.get('/admin/report', async (req, res) => {
   let at;
   try { at = dateRange(req.query.from, req.query.to); } catch (e) { fail(400, e.message); }
@@ -168,8 +212,7 @@ api.get('/admin/report', async (req, res) => {
   const report = summarize(events, events.filter(e => e.type === 'impression' && e.clicks.length).map(e => e.id));
   report.recommendationClicks = events.filter(e => e.type === 'click').length;
   report.searchClicks = events.filter(e => e.type === 'search_click').length;
-  report.recent = events.sort((a, b) => b.at - a.at).slice(0, 20).map(({ id, type, at, sessionId, productId, orderId,
-    impressionId }) => ({ id, type, at, sessionId, productId, orderId, impressionId }));
+  report.recent = events.sort((a, b) => b.at - a.at).slice(0, 20).map(({ type, at, productId, orderId }) => ({ type, at, productId, orderId }));
   const products = await db.product.findMany({ where: { id: { in: report.top.map(e => e.productId) } }, select: { id: true,
       name: true } });
   report.top = report.top.map(e => ({ ...e, name: products.find(p => p.id === e.productId)?.name }));
@@ -177,9 +220,9 @@ api.get('/admin/report', async (req, res) => {
 });
 api.use((_req, res) => res.status(404).json({ error: 'Không tìm thấy API.' }));
 app.use((err, _req, res, _next) => {
-  const status = err.code === 'P2002' ? 409 : err.code === 'P2025' ? 404 : err.status || 500;
+  const status = err.name==='PrismaClientValidationError'?400:err.code==='P2003'?400:err.code === 'P2002' ? 409 : err.code === 'P2025' ? 404 : err.status || 500;
   if (status >= 500) console.error('API', status, /^P[0-9]{4}$/.test(err.code) ? err.code : 'SERVER_ERROR');
-  const message = status >= 500 ? 'Dịch vụ tạm thời không sẵn sàng.' : err.code === 'P2002' ? 'Mã hoặc email đã tồn tại.' :
+  const message = err.name==='PrismaClientValidationError'?'Dữ liệu yêu cầu không hợp lệ.':err.code==='P2003'?'Mã liên kết không tồn tại.':status >= 500 ? 'Dịch vụ tạm thời không sẵn sàng.' : err.code === 'P2002' ? 'Trùng mã, ISBN, tên, đường dẫn hoặc email.' :
     err.code === 'P2025' ? 'Không tìm thấy dữ liệu.' : err.message;
   if (err.retryAfter) res.set('Retry-After', String(err.retryAfter));
   res.status(status).json({ error: message, retryAfter: err.retryAfter, ...(err.cart ? { cart: err.cart } : {}) });

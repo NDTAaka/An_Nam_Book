@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 export const money = n => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(n);
 export const date = n => new Date(n).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-export const statuses = { pending: 'Chờ xác nhận', confirmed: 'Đã xác nhận', completed: 'Hoàn thành', cancelled: 'Đã hủy' };
+export const statuses = { pending: 'Chờ xác nhận', confirmed: 'Đã xác nhận', preparing:'Đang chuẩn bị hàng', shipping:'Đang giao hàng', delivered:'Đã giao hàng', returned:'Hoàn trả', completed: 'Hoàn thành', cancelled: 'Đã hủy' };
 export { go } from './router.js';
 export async function api(path, method = 'GET', body) {
   let res;
@@ -16,6 +16,7 @@ export function useLoad(path, revision = 0) {
   const [state, set] = useState({}), [attempt, setAttempt] = useState(0);
   const key = JSON.stringify([path, revision, attempt]);
   useEffect(() => {
+    if(!path)return;
     let active = true;
     api(path).then(data => { if (active) set({ key, data }); }, error => { if (active) set({ key, error: error.message }); });
     return () => { active = false; };
@@ -43,13 +44,16 @@ export function Field({ label, ...props }) { return <label>
     <input {...props}/>
   </label>; }
 
-export function Cover({ book }) {
-  if (book.coverUrl) return <img className="cover printed-cover" src={book.coverUrl} alt=""/>;
+export function categoryArt(categoryId) {
   const artwork = { 'van-hoc':'literature', 'cong-nghe':'economics', 'lich-su':'history',
     'tu-nhien':'mind', 'doi-song':'arts', 'thieu-nhi':'children' };
+  return '/art/' + (artwork[categoryId] || 'literature') + '.png';
+}
+export function Cover({ book }) {
+  if (book.coverUrl) return <img className="cover printed-cover" src={book.coverUrl} alt=""/>;
   return <div className={'cover tone-'+book.categoryId} aria-hidden="true">
     <span>{book.author}</span><strong>{book.name}</strong>
-    <img className="jacket-art" src={'/art/'+(artwork[book.categoryId] || 'literature')+'.png'} alt="" loading="lazy"/>
+    <img className="jacket-art" src={categoryArt(book.categoryId)} alt="" loading="lazy"/>
     <small>{book.category?.name || 'An Nam Sách'}</small>
   </div>;
 }

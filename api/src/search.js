@@ -17,7 +17,7 @@ export async function findBooks(query, categoryId, limit = null) {
 
 export async function discovery() {
   const [categories, views] = await Promise.all([
-    db.category.findMany({ where: { products: { some: { visible: true } } }, orderBy: { name: 'asc' } }),
+    db.category.findMany({ where: { visible:true, products: { some: { visible: true } } }, orderBy: [{position:'asc'},{name:'asc'}] }),
     db.event.groupBy({ by: ['productId'], where: { type: 'view_product', product: { visible: true } },
       _count: { productId: true }, orderBy: [{ _count: { productId: 'desc' } }, { productId: 'asc' }], take: 6 }),
   ]);

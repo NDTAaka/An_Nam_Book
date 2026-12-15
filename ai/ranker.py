@@ -14,11 +14,15 @@ def vectors(documents):
     return TfidfVectorizer().fit_transform(documents)
 
 
-def rank(products, history, candidates, weights=None):
+def documents_for(products):
+    return tuple(" ".join([p["category"], p["author"], p["description"]]) for p in products)
+
+
+def rank(products, history, candidates, weights=None, related=None):
     weights = weights or MODEL["weights"]
     if not products or not history or not candidates:
         return []
-    docs = tuple(" ".join([p["category"], p["author"], p["description"]]) for p in products)
+    docs = documents_for(products)
     matrix = vectors(docs)
     index = {p["id"]: i for i, p in enumerate(products)}
     activity = np.zeros(len(products))
@@ -29,6 +33,10 @@ def rank(products, history, candidates, weights=None):
         return []
     profile = np.asarray(matrix.T @ activity).reshape(1, -1)
     scores = cosine_similarity(matrix, profile).ravel()
+    related = related or {}
+    peak = max((related.get(i, 0) for i in candidates), default=0)
+    if peak:
+        scores = 0.7 * scores + 0.3 * np.array([related.get(p["id"], 0) / peak for p in products])
     ids = sorted({i for i in candidates if i in index and scores[index[i]] > 0},
                  key=lambda i: (-round(float(scores[index[i]]), 10), i))
     active = np.flatnonzero(activity)
@@ -37,5 +45,8 @@ def rank(products, history, candidates, weights=None):
         row = matrix[index[book]]
         similarity = cosine_similarity(row, matrix[active]).ravel() * activity[active]
         source = products[active[similarity.argmax()]]
-        result.append({"id": book, "reason": f'Gần với sách {source["id"]} ({source["category"]}) trong lịch sử của bạn.'})
+        reason = f'Gần với sách {source["id"]} ({source["category"]}) trong lịch sử của bạn.'
+        if related.get(book):
+            reason = 'Bạn đọc có cùng sở thích cũng đã mua cuốn này.'
+        result.append({"id": book, "reason": reason, "score": round(float(scores[index[book]]), 5)})
     return result
