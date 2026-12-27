@@ -1,3 +1,4 @@
+import { allocateDiscount } from './discounts.js';
 import { db, cache } from '../prisma/store.js';
 import { fail, number, string } from './security.js';
 import { dateRange } from './metrics.js';
@@ -77,7 +78,17 @@ export async function invalidate(catalog) {
 }
 export function movement(tx, user, productId, before, delta, kind, reason, orderId = null, id) {
   return tx.movement.create({
-    data: { id, productId, before, delta, after: before + delta, kind, reason, actor: identity(user), orderId },
+    data: {
+      id,
+      productId,
+      before,
+      delta,
+      after: before + delta,
+      kind,
+      reason,
+      actor: identity(user),
+      orderId,
+    },
   });
 }
 export const activeOrders = { notIn: ['cancelled', 'returned'] };
@@ -85,6 +96,7 @@ export async function pricing(tx, userId, items, code, lock = false) {
   const config = await settings(tx);
   const subtotal = items.reduce((s, i) => s + i.product.price * i.quantity, 0);
   const shippingFee = !subtotal || (config.freeAt && subtotal >= config.freeAt) ? 0 : config.shippingFee || 0;
+  let weights = items.map(() => 0);
   let discount = 0,
     shippingDiscount = 0;
   if (code) {
@@ -100,14 +112,14 @@ export async function pricing(tx, userId, items, code, lock = false) {
       (await tx.order.count({ where: { ...where, userId } })) >= coupon.perUser
     )
       fail(400, 'Đã hết lượt sử dụng mã.');
-    const eligible = items
-      .filter(
-        (i) =>
-          (!coupon.books.length && !coupon.categories.length) ||
-          coupon.books.includes(i.productId) ||
-          coupon.categories.includes(i.product.categoryId),
-      )
-      .reduce((s, i) => s + i.quantity * i.product.price, 0);
+    weights = items.map((i) =>
+      (!coupon.books.length && !coupon.categories.length) ||
+      coupon.books.includes(i.productId) ||
+      coupon.categories.includes(i.product.categoryId)
+        ? i.quantity * i.product.price
+        : 0,
+    );
+    const eligible = weights.reduce((s, n) => s + n, 0);
     if (!eligible || subtotal < coupon.minimum) fail(400, 'Giỏ hàng chưa đủ điều kiện áp dụng mã.');
     const value = coupon.kind === 'percent' ? Math.floor((eligible * coupon.value) / 100) : coupon.value;
     discount =
@@ -117,6 +129,7 @@ export async function pricing(tx, userId, items, code, lock = false) {
   }
   return {
     subtotal,
+    lineDiscounts: allocateDiscount(weights, discount - shippingDiscount),
     shippingFee,
     shippingDiscount,
     discount,

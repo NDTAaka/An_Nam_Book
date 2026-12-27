@@ -9,6 +9,7 @@
   "dependencies": {
     "exceljs": "^4.4.0",
     "lucide-react": "^1.91.0",
+    "papaparse": "^5.5.3",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "recharts": "^3.11.3"

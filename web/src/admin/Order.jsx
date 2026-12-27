@@ -11,6 +11,7 @@ const next = {
   delivered: 'completed',
 };
 const eventNames = {
+  session_start:'Bắt đầu phiên',view_category:'Xem danh mục',filter_product:'Lọc sách',update_cart_quantity:'Đổi số lượng',remove_favorite:'Bỏ yêu thích',payment_started:'Bắt đầu trả tiền',payment_success:'Thanh toán thành công',payment_failed:'Thanh toán lỗi',refund:'Hoàn tiền',cancel_order:'Hủy hoặc trả hàng',rate_product:'Đánh giá',
   visit: 'Truy cập',
   view_product: 'Xem sách',
   search: 'Tìm kiếm',
@@ -63,7 +64,15 @@ export function OrderDetail({ id }) {
     e.preventDefault();
     const reason = e.target.elements.reason?.value;
     task.run(async () => {
-      await api(path, 'PATCH', { ...pending, reason });
+      try {
+        await api(path, 'PATCH', { ...pending, reason, expectedRevision: state.data.revision });
+      } catch (error) {
+        if (error.status === 409) {
+          set(null);
+          state.retry();
+        }
+        throw error;
+      }
       set(null);
       state.retry();
       return 'Đã cập nhật đơn.';
@@ -83,7 +92,8 @@ export function OrderDetail({ id }) {
             <button onClick={() => print(true)}>In phiếu đóng gói</button>
             <button onClick={() => print(false)}>In / Lưu đơn PDF</button>
           </div>
-          <section className="card">
+          <section className="card order-sheet">
+            <h2 className="packing-title">Phiếu đóng gói</h2>
             <h2>
               {o.code} · {date(o.createdAt)}
             </h2>
@@ -107,15 +117,18 @@ export function OrderDetail({ id }) {
               Đơn vị vận chuyển · {o.carrier || '—'}　 Mã vận đơn · {o.tracking || '—'}
             </p>
             <Table
-              heads={['Bìa', 'Mã', 'Tên sách', 'Số lượng', 'Đơn giá', 'Thành tiền']}
+              heads={['Bìa', 'Mã', 'Tên sách', 'Số lượng', 'Đơn giá', 'Giảm', 'Sau giảm']}
               rows={o.items}
               render={(i) => [
-                <img className="thumb" src={i.coverUrl || categoryArt('')} alt="" />,
+                <img className="thumb" loading="lazy" src={i.coverUrl || categoryArt('')} alt="" />,
                 i.productId,
                 i.title,
                 i.quantity,
                 money(i.price),
-                money(i.price * i.quantity),
+                i.lineDiscount == null && o.discount > o.shippingDiscount ? '—' : money(i.lineDiscount ?? 0),
+                i.lineDiscount == null && o.discount > o.shippingDiscount
+                  ? '—'
+                  : money(i.price * i.quantity - (i.lineDiscount ?? 0)),
               ]}
             />
             <p>
@@ -127,6 +140,9 @@ export function OrderDetail({ id }) {
             </h3>
           </section>
           <div className="tools">
+            {o.method==='COD' && o.payment === 'refund_pending' && (
+              <button onClick={() => set({ payment: 'refunded' })}>Ghi nhận hoàn tiền</button>
+            )}
             {next[o.status] && (
               <button onClick={() => set({ status: next[o.status] })}>
                 {o.status === 'pending' ? 'Xác nhận đơn' : statuses[next[o.status]]}
@@ -157,8 +173,8 @@ export function OrderDetail({ id }) {
                 Mã vận đơn
                 <input name="tracking" defaultValue={o.tracking} />
               </label>
-              <select aria-label="Thanh toán" name="payment" defaultValue={o.payment}>
-                <option value="unpaid">Chưa thanh toán</option>
+              <select disabled={o.method!=='COD'} aria-label="Thanh toán" name="payment" defaultValue={o.payment}>
+                {o.payment === 'unpaid' && <option value="unpaid">Chưa thanh toán</option>}
                 <option value="paid">Đã thanh toán</option>
               </select>
               <button>Cập nhật thông tin</button>
@@ -167,6 +183,7 @@ export function OrderDetail({ id }) {
           <div className="history">
             <Panel title="Lịch sử đơn hàng">
               <ol>
+                {!o.history.some((h) => h.status === 'pending') && <li>{date(o.createdAt)} · Đặt hàng</li>}
                 {o.history.length ? (
                   o.history.map((h) => (
                     <li key={h.id}>
@@ -193,6 +210,15 @@ export function OrderDetail({ id }) {
                     Lý do hoàn kho
                     <textarea name="reason" required />
                   </label>
+                )}
+                {pending.payment === 'refunded' && (
+                  <p>
+                    Chỉ xác nhận sau khi đã trả lại {money(o.total)} cho khách. Thao tác này chỉ ghi nhận kết
+                    quả hoàn tiền.
+                  </p>
+                )}
+                {o.payment === 'paid' && ['returned', 'cancelled'].includes(pending.status) && (
+                  <p>Đơn sẽ chuyển sang chờ hoàn tiền.</p>
                 )}
                 {pending.status === 'completed' && <p>Xác nhận đã thu đủ tiền.</p>}
                 <button disabled={task.busy}>Xác nhận</button>

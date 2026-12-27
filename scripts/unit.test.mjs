@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from '../api/prisma/fixture.js';
-import { nextSession } from '../api/src/events.js';
+import { nextSession, searchKeyword } from '../api/src/events.js';
 import { selectBooks } from '../api/src/selection.js';
 import { dateRange, summarize } from '../api/src/metrics.js';
 import { metrics, snapshot, referenceRanker } from './evaluation.mjs';
@@ -89,4 +89,22 @@ test('Đăng nhập kiểm tra hash có salt', async () => {
   assert.notEqual(hash, await hashPassword('matkhau-thu'));
   assert.ok(await matches('matkhau-thu', hash));
   assert.equal(await matches('sai', hash), false);
+});
+
+test('Phân bổ ưu đãi theo sách đủ điều kiện, giữ đúng tổng theo đồng', async () => {
+  const { allocateDiscount, lineRevenue } = await import('../api/src/discounts.js');
+  assert.deepEqual(allocateDiscount([0, 100, 200], 35), [0, 12, 23]);
+  assert.deepEqual(allocateDiscount([1, 1, 1], 1), [0, 1, 0]);
+  assert.throws(() => allocateDiscount([0], 1));
+  const items = [0, 50].map(lineDiscount => ({ price: 100, quantity: 1, lineDiscount }));
+  assert.deepEqual(lineRevenue({ items, discount:50, shippingDiscount:0 }), [100,50]);
+  for (const i of items) i.lineDiscount = null;
+  assert.deepEqual(lineRevenue({ items, discount:50, shippingDiscount:0 }), [75,75]);
+  assert.deepEqual(lineRevenue({ items, discount:50, shippingDiscount:50 }), [100,100]);
+});
+
+test('Chuẩn hóa từ khóa và bỏ thông tin nhạy cảm', () => {
+  assert.equal(searchKeyword('  LỊCH   SỬ '), 'lịch sử');
+  for(const term of ['OTP 1234','090.123.4567','a@example.org','１２３４５６','token bí mật','mật khẩu riêng'])
+    assert.equal(searchKeyword(term), null);
 });

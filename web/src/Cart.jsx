@@ -1,3 +1,4 @@
+import {Picks} from './Store.jsx';
 import React, { useState } from 'react';
 import { api, Cover, money, Result, useAction, useLoad } from './ui.jsx';
 
@@ -66,15 +67,15 @@ export default function Cart({ user, changed }) {
       <ul className="cart-books">{c.items.map(line => {
         const p = line.product, issue = availability(line);
         return <li className="cart-line" key={p.id}>
-          <div className="cart-product"><Cover book={p}/><div><a href={'/sach/'+encodeURIComponent(p.id)}>{p.name}</a>
-            <small>{p.author}</small><span>{money(p.price)} / cuốn</span></div></div>
+          <div className="cart-product">{p.visible?<><Cover book={p}/><div><a href={'/sach/'+encodeURIComponent(p.id)}>{p.name}</a>
+            <small>{p.author}</small><span>{money(p.price)} / cuốn</span></div></>:<strong>{p.name}</strong>}</div>
           <div className="cart-controls"><div className="stepper" aria-label={'Số lượng '+p.name}>
             <button aria-label={'Giảm số lượng '+p.name} disabled={busy || line.quantity <= 1 || !p.visible || !p.stock}
               onClick={() => change(p.id, Math.min(p.stock, line.quantity-1))}>−</button>
             <output>{line.quantity}</output>
             <button aria-label={'Tăng số lượng '+p.name} disabled={busy || !p.visible || line.quantity >= Math.min(999,p.stock)}
               onClick={() => change(p.id, line.quantity+1)}>+</button></div>
-            <strong>{money(p.price*line.quantity)}</strong>
+            <strong>{p.visible?money(p.price*line.quantity):'—'}</strong>
             <button className="text-button" disabled={busy} onClick={() => change(p.id,null)}>Xóa</button></div>
           {issue && <p role="status" className="problem">{issue}</p>}
           {error.productId === p.id && <p role="alert" className="problem">{error.message}</p>}
@@ -83,5 +84,5 @@ export default function Cart({ user, changed }) {
       <aside className="order-summary"><h2>Tóm tắt đơn hàng</h2><Coupon cart={c} user={user} update={cart.setData}/><Totals cart={c}/>
         {c.items.some(availability) || busy ? <button disabled>Tiến hành thanh toán</button> :
           <a className="button" href="/thanh-toan">Tiến hành thanh toán</a>}</aside>
-    </div>}</Result></section>;
+    </div>}</Result>{cart.data?.items.length>0&&<><Picks revision={cart.data.quote} source="frequently-bought-together" title="Thường được mua cùng"/><Picks revision={cart.data.quote} source="cart" title="Gợi ý mua thêm"/></>}</section>;
 }

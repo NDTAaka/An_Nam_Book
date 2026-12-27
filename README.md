@@ -2,6 +2,53 @@
 
 Ứng dụng tiếng Việt bán sách COD. React gọi Express qua `/api`. Express quản lý tài khoản, giỏ, tồn kho, đơn và sự kiện trong PostgreSQL qua Prisma. FastAPI xếp hạng sách. Redis giữ kết quả gợi ý trong 10 phút.
 
+## Kho sách FAHASA và ảnh trong PostgreSQL
+
+Đợt nhập ngày 27/12/2026 đã lưu 1.000 sách và 1.000 bìa trong database Compose `bookstore`. [Mở danh sách bản nháp](http://127.0.0.1:5173/admin/books?source=FAHASA&status=draft) bằng tài khoản quản trị. Chỉ cần chạy các lệnh dưới đây để mở lại một bản cài đặt đã nhập dữ liệu.
+
+```powershell
+cd C:\DATN_2\An_Nam_Book
+docker compose --profile app up -d --wait
+npm run books:verify
+```
+
+Cửa hàng đọc từ API. Bảng `ProductImage` chứa `imageData Bytes` (PostgreSQL `BYTEA`), MIME, dung lượng, kích thước và SHA-256. `GET /api/books/:id/cover` kiểm tra trạng thái và quyền trước khi trả ảnh hoặc HTTP 304. API danh sách chỉ trả đường dẫn ảnh. Ảnh nháp chỉ dành cho ADMIN và SUPER_ADMIN. Các thư mục nguồn, bản sao lưu và thông tin nguồn riêng trong `ProductOrigin` không được phân phối qua web.
+
+### Cách duyệt sách trước khi bán
+
+1. Lọc **Nguồn sách → FAHASA**. Dùng **Kiểm tra dữ liệu** để tìm sách thiếu giá, tồn kho, thông tin phụ hoặc danh mục chờ duyệt. Mở **Xem** để kiểm tra bìa, tác giả, mô tả và sách tương tự. Đối chiếu đúng ấn bản vì ảnh từ ViOCRVQA có thể khác bản in.
+2. Chọn một hoặc nhiều dòng rồi **Sửa giá và kho**. Hoặc chọn **Tải mẫu giá và kho** và nhập lại bằng **Nhập giá và kho**. Excel .xlsx hoặc CSV UTF-8 dùng tiêu đề `Mã sách,Giá bán,Tồn kho,Giá nhập,Giá niêm yết`. Chỉ mã sách và ít nhất một giá trị cần sửa là bắt buộc. Dùng số nguyên đồng, không định dạng phân tách hàng nghìn. Ô trống giữ giá trị cũ. Tồn kho là số tuyệt đối sau điều chỉnh. Mỗi tệp tối đa 1.000 dòng, có xem trước và xác nhận. Lỗi một dòng hủy cả giao dịch.
+3. Mở **Sửa**, xác nhận danh mục được đề xuất hoặc chọn danh mục khác. Chỉ bật **Đang kinh doanh** sau khi đã có giá bán dương và số tồn xác định. Tồn bằng 0 tương ứng hết hàng. Giá nhập, giá niêm yết, số trang và ISBN còn thiếu có thể bổ sung sau. Nhập tệp giá không tự xuất bản.
+4. **Ẩn sách mẫu** cần xác nhận và chỉ áp dụng với nguồn DEMO sau khi kiểm chứng đủ 1.000 cặp sách và bìa. Nên duyệt sách thật trước để tránh cửa hàng trống. Các đơn cũ, lịch sử và liên kết được giữ. Script seed demo sẽ dừng khi database đã chứa FAHASA.
+
+### Tái tạo trên một bản cài đặt khác
+
+Trước khi áp dụng migration cho một database có dữ liệu, tạo bản sao lưu riêng. Ví dụ PowerShell từ thư mục gốc với Docker Desktop và Node 22.12 trở lên.
+
+```powershell
+npm ci
+docker compose up -d --wait db redis ai
+New-Item -ItemType Directory -Path backups -Force | Out-Null
+$file = "books_$(Get-Date -Format yyyyMMddHHmmss).dump"
+docker compose exec -T db pg_dump -U bookstore -d bookstore -Fc -f "/tmp/$file"
+if ($LASTEXITCODE -ne 0) { throw "Sao lưu thất bại" }
+docker compose cp "db:/tmp/$file" "backups/$file"
+if ($LASTEXITCODE -ne 0) { throw "Sao chép thất bại" }
+docker compose exec -T db pg_restore -l "/tmp/$file" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Không đọc được bản sao lưu" }
+docker compose --profile app up -d --build --wait
+npm run books:validate
+npm run books:preview
+npm run books:import
+npm run books:verify -- --with-source
+```
+
+Migration `202612270001_fahasa` được API thực thi qua Prisma migrate deploy. Nguồn mặc định `Data/fahasa` gồm `books.json`, `books.csv` và `covers/`. Đặt `BOOKS_DIR` nếu dùng vị trí khác. Các lệnh nhập chỉ dành cho người vận hành có quyền Docker local. `BOOKS_TEST_DB=book_qa_<chuỗi số>` dùng cho bản khôi phục đã migrate. Không đặt biến này khi làm việc với `bookstore`.
+
+`books:preview` tương đương `books:import -- --dry-run`. Lệnh nhập tự kiểm tra nguồn, phân loại qua FastAPI và ghi theo transaction 25 cuốn. Khóa duy nhất là cặp nguồn và sourceId. Nếu gián đoạn, chạy lại cùng lệnh. Sách đã có checksum khớp được bỏ qua, kể cả khi quản trị đã thay đổi giá. Khi checksum nguồn thay đổi, lô dừng để kiểm tra. Xem lỗi tại `backups/books/*-errors.json`. Giữ riêng các tệp dump vì chúng chứa cả dữ liệu tài khoản và giao dịch.
+
+`books:verify` đọc trực tiếp bản gốc lưu trong PostgreSQL, giải mã từng ảnh, kiểm tra checksum và dựng lại chỉ mục nội dung bằng AI Service. Tùy chọn `--with-source` đối chiếu thêm với dữ liệu trên đĩa. [Nhật ký kiểm thử và danh sách tệp](PROJECT_PROGRESS.md) ghi lại kết quả thực tế.
+
 ## Tài khoản, giỏ hàng và thanh toán COD
 
 Bảng Tài khoản dẫn tới đăng nhập, đăng ký hoặc hồ sơ tại `/tai-khoan`. Giỏ hàng ở `/gio-hang`, thanh toán ở `/thanh-toan`. Giả định phí giao hàng là **0 đồng cho mọi đơn**. Tổng COD bằng tiền sách, như phép tính trong phiên bản trước.

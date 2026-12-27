@@ -8,9 +8,10 @@ const customerSelect = { ...safeUser, _count: { select: { orders: true } } };
 export function installManagement(api) {
   api.get('/admin/orders', async (req, res) => {
     const q = req.query,
-      where = search(q, ['code', 'id', 'recipient', 'phone']);
+      where = search(q, ['code', 'id', 'recipient', 'phone', 'tracking']);
     if (where.OR) where.OR.push({ user: { name: { contains: q.q, mode: 'insensitive' } } });
     if (q.status) where.status = string(q.status, 'trạng thái');
+    if (q.payment) where.payment = oneOf(q.payment, ['paid', 'unpaid', 'refund_pending', 'refunded']);
     if (q.from || q.to) where.createdAt = period({ from: q.from || '1900-01-01', to: q.to || '2999-12-31' });
     const options = {
       where,

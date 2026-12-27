@@ -14,6 +14,7 @@ import {
   useRange,
   Range,
 } from './Common.jsx';
+import { BookBusiness } from './BookBusiness.jsx';
 import { Editor, kinds } from './Editor.jsx';
 import { Customer } from './Order.jsx';
 
@@ -102,7 +103,22 @@ async function exportFile(page, params) {
   else
     await workbook('Đơn hàng', {
       'Đơn hàng': [
-        ['Mã đơn', 'Ngày', 'Khách', 'Điện thoại', 'Số sách', 'Tổng', 'Hình thức', 'Thanh toán', 'Trạng thái'],
+        [
+          'Mã đơn',
+          'Ngày',
+          'Khách',
+          'Điện thoại',
+          'Số sách',
+          'Tổng',
+          'Hình thức',
+          'Thanh toán',
+          'Trạng thái',
+          'Giao hàng',
+          'Mã vận đơn',
+          'Mã ưu đãi',
+          'Giảm',
+          'Phí giao',
+        ],
         ...rows.map((o) => [
           o.code,
           date(o.createdAt),
@@ -113,6 +129,11 @@ async function exportFile(page, params) {
           o.method,
           payment[o.payment],
           statuses[o.status],
+          o.carrier,
+          o.tracking,
+          o.coupon,
+          o.discount,
+          o.shippingFee,
         ]),
       ],
     });
@@ -167,12 +188,19 @@ function Movements({ id }) {
   );
 }
 function thumb(url) {
-  return url && <img className="thumb" src={url} alt="" />;
+  return url && <img className="thumb" loading="lazy" decoding="async" src={url} alt="" />;
 }
 export function Lists({ page, query, user }) {
   const [params, setParams] = useState(() => {
     const q = new URLSearchParams(query);
-    return { page: 1, q: q.get('q') || '', stock: q.get('stock') || '', status: q.get('status') || '' };
+    return {
+      page: 1,
+      q: q.get('q') || '',
+      stock: q.get('stock') || '',
+      ...(page === 'books' ? { source: q.get('source') || '', missing: q.get('missing') || '' } : {}),
+      status: q.get('status') || '',
+      payment: q.get('payment') || '',
+    };
   });
   const [term, search] = useState(params.q || ''),
     [edit, setEdit] = useState(null),
@@ -302,17 +330,24 @@ export function Lists({ page, query, user }) {
             }
           />,
           thumb(r.coverUrl || categoryArt(r.categoryId)),
-          r.id,
-          r.name,
+          <>
+            {r.id}
+            <br />
+            <small>{r.source === 'DEMO' ? 'Sách mẫu' : r.source === 'MANUAL' ? 'Nhập tay' : r.source}</small>
+          </>,
+          <>
+            {r.name}
+            {r.categoryInferred && <small className="review-flag">Chờ duyệt danh mục</small>}
+          </>,
           r.isbn,
           r.author,
           r.category.name,
           r.publisher?.name,
-          money(r.listPrice ?? r.price),
-          money(r.price),
-          r.stock,
+          r.listPrice == null ? '—' : money(r.listPrice),
+          r.price == null ? 'Chưa nhập' : money(r.price),
+          r.stock ?? 'Chưa nhập',
           r.sold,
-          r.deletedAt ? 'Đã xóa' : r.visible ? 'Đang bán' : 'Ẩn',
+          r.deletedAt ? 'Đã xóa' : r.publication === 'DRAFT' ? 'Bản nháp' : r.visible ? 'Đang bán' : 'Ẩn',
         ],
       ],
       inventory: [
@@ -322,7 +357,13 @@ export function Lists({ page, query, user }) {
           r.name,
           r.stock,
           r.minStock ?? 'Mặc định',
-          !r.stock ? 'Hết hàng' : r.stock <= (r.minStock ?? refs?.threshold ?? 5) ? 'Sắp hết' : 'Còn hàng',
+          r.stock == null
+            ? 'Chưa nhập'
+            : !r.stock
+              ? 'Hết hàng'
+              : r.stock <= (r.minStock ?? refs?.threshold ?? 5)
+                ? 'Sắp hết'
+                : 'Còn hàng',
         ],
       ],
       customers: [
@@ -417,6 +458,7 @@ export function Lists({ page, query, user }) {
         {page === 'orders' && (
           <>
             {filter('status', 'Tất cả trạng thái', statuses)}
+            {filter('payment', 'Tất cả thanh toán', payment)}
             {input('from', 'Từ', 'date')}
             {input('to', 'Đến', 'date')}
           </>
@@ -425,7 +467,19 @@ export function Lists({ page, query, user }) {
         {page === 'customers' && filter('status', 'Trạng thái', { active: 'Hoạt động', locked: 'Đã khóa' })}
         {page === 'books' && (
           <>
-            {filter('status', 'Đang lưu hành', { visible: 'Đang bán', hidden: 'Ẩn', deleted: 'Đã xóa' })}
+            {filter('source', 'Nguồn sách', { FAHASA: 'FAHASA', DEMO: 'Sách mẫu', MANUAL: 'Nhập tay' })}
+            {filter('missing', 'Kiểm tra dữ liệu', {
+              price: 'Chưa có giá bán',
+              stock: 'Chưa nhập tồn',
+              details: 'Thiếu thông tin',
+              review: 'Chờ duyệt danh mục',
+            })}
+            {filter('status', 'Trạng thái sách', {
+              draft: 'Bản nháp',
+              visible: 'Đang bán',
+              hidden: 'Ẩn',
+              deleted: 'Đã xóa',
+            })}
             {filter(
               'categoryId',
               'Danh mục',
@@ -486,15 +540,18 @@ export function Lists({ page, query, user }) {
           còn lại thuộc nhóm mới.
         </p>
       )}
-      {page === 'books' && (
-        <small>Nhập sách mới theo mẫu xuất Excel. Chọn sách để ẩn, hiện hoặc xóa mềm.</small>
-      )}
+      {page === 'books' && <BookBusiness selection={selection} data={state.data} refresh={refresh} />}
       <div className="card">
         <Load state={state}>
           {(result) => (
             <>
               {table(result.rows)}
-              <Pager total={result.total} page={Number(params.page)} set={(page) => update({ page })} />
+              <Pager
+                size={page === 'books' ? 20 : 15}
+                total={result.total}
+                page={Number(params.page)}
+                set={(page) => update({ page })}
+              />
             </>
           )}
         </Load>

@@ -1,3 +1,4 @@
+import { lineRevenue } from './discounts.js';
 import { db, cache } from '../prisma/store.js';
 import { period, settings, version } from './operations.js';
 import { fail } from './security.js';
@@ -9,9 +10,6 @@ function bucket(date, unit) {
   return local.toISOString().slice(0, unit === 'year' ? 4 : unit === 'month' ? 7 : 10);
 }
 const ratio = (n, d) => (d ? Math.round((n * 10000) / d) / 100 : null);
-function ranked(counts) {
-  return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 10);
-}
 function increment(map, key, n = 1) {
   map.set(key, (map.get(key) || 0) + n);
 }
@@ -39,7 +37,9 @@ async function sales(range, unit, full) {
         discount: true,
         user: { select: { name: true } },
         items: {
+          orderBy: { productId: 'asc' },
           select: {
+            lineDiscount: true,
             price: true,
             cost: true,
             quantity: true,
@@ -69,6 +69,7 @@ async function sales(range, unit, full) {
     titles = new Map(),
     groups = new Map();
   let revenue = 0,
+    estimated = 0,
     units = 0,
     cost = 0,
     known = true,
@@ -83,7 +84,8 @@ async function sales(range, unit, full) {
     increment(status, o.status);
     if (o.status !== 'completed' || o.payment !== 'paid') continue;
     completed++;
-    const subtotal = o.items.reduce((sum, i) => sum + i.quantity * i.price, 0);
+    if (o.discount > o.shippingDiscount && o.items.some((i) => i.lineDiscount == null)) estimated++;
+    const amounts = lineRevenue(o);
     const net = o.total - o.shippingFee + o.shippingDiscount;
     revenue += net;
     point.revenue += net;
@@ -92,15 +94,11 @@ async function sales(range, unit, full) {
     buyer.total += net;
     buyer.orders++;
     buyers.set(o.userId, buyer);
-    let allocated = 0,
-      running = 0;
-    for (const item of o.items) {
+    for (const [index, item] of o.items.entries()) {
       units += item.quantity;
       if (item.cost == null) known = false;
       cost += item.quantity * (item.cost || 0);
-      running += item.price * item.quantity;
-      const part = subtotal ? Math.round((net * running) / subtotal) - allocated : 0;
-      allocated += part;
+      const part = amounts[index];
       const group = item.categoryName || item.product.category.name;
       for (const [map, key, name] of [
         [titles, item.productId, item.title],
@@ -135,6 +133,7 @@ async function sales(range, unit, full) {
     .slice(0, 10);
   return {
     stats,
+    estimated,
     series: [...periods.values()],
     status: [...status],
     methods: [...methods],
@@ -145,103 +144,100 @@ async function sales(range, unit, full) {
     recent: orders.slice(0, 10).map(({ items: _items, ...o }) => o),
   };
 }
-async function behavior(at) {
-  const events = await db.event.findMany({
-    where: { at },
-    orderBy: { at: 'asc' },
-    select: {
-      type: true,
-      sessionId: true,
-      userId: true,
-      at: true,
-      keyword: true,
-      results: true,
-      impressionId: true,
-      id: true,
-      productId: true,
-      product: { select: { name: true, category: { select: { name: true } } } },
-      order: { select: { items: { select: { productId: true } } } },
-    },
-  });
-  const sessions = new Map(),
-    impressions = new Set(),
-    clicks = new Set(),
-    people = new Set();
-  const maps = {
-    views: new Map(),
-    favorites: new Map(),
-    adds: new Map(),
-    categories: new Map(),
-    keywords: new Map(),
-    empty: new Map(),
-    hours: new Map(),
+async function behavior({ gte, lt }) {
+  // One snapshot. Keep identifiers and raw sessions in PostgreSQL.
+  const [data] = await db.$queryRaw`
+    WITH events AS MATERIALIZED (
+      SELECT id, type, at, "userId", "sessionId" AS sid, "productId" AS book,
+             "orderId", "impressionId", version, keyword, results
+      FROM "Event" WHERE at >= ${gte} AND at < ${lt}
+      AND ("orderId" IS NULL OR EXISTS(SELECT 1 FROM "Order" o WHERE o.id="Event"."orderId" AND o.status NOT IN ('cancelled','returned')))
+    ), sessions AS (
+      SELECT sid,
+        min(at) FILTER (WHERE type='view_product') AS viewed,
+        min(at) FILTER (WHERE type='add_to_cart') AS added,
+        max(at) FILTER (WHERE type='purchase') AS bought
+      FROM events GROUP BY sid
+    ), carts AS (
+      SELECT sid, min(at) AS added_after_view FROM events JOIN sessions USING(sid)
+      WHERE type='add_to_cart' AND at > viewed GROUP BY sid
+    ), checkouts AS (
+      SELECT sid, min(at) AS checkout FROM events JOIN carts USING(sid)
+      WHERE type='checkout' AND at > added_after_view GROUP BY sid
+    ), cards AS (
+      SELECT i.sid, i.book, i.version, i."userId", count(c.id) AS clicks, min(c.at) AS clicked
+      FROM events i LEFT JOIN events c ON c."impressionId"=i.id AND c.type='click'
+        AND c.sid=i.sid AND c.book=i.book AND c.at>=i.at
+      WHERE i.type='impression' GROUP BY i.id,i.sid,i.book,i.version,i."userId"
+    ), attributed AS (
+      SELECT DISTINCT c.sid FROM cards c JOIN events e ON e.sid=c.sid AND e.at>c.clicked
+      JOIN "OrderItem" l ON l."orderId"=e."orderId" AND l."productId"=c.book
+      WHERE e.type='purchase'
+    ), counters AS (
+      SELECT count(*)::int AS sessions, count(viewed)::int AS viewed, count(added)::int AS carts,
+        count(added_after_view)::int AS added, count(checkout)::int AS checkouts,
+        count(*) FILTER (WHERE bought>checkout)::int AS purchases,
+        count(bought)::int AS buyers,
+        count(*) FILTER (WHERE added IS NOT NULL AND (bought IS NULL OR bought<=added))::int AS abandoned
+      FROM sessions LEFT JOIN carts USING(sid) LEFT JOIN checkouts USING(sid)
+    ), versions AS (
+      SELECT version, count(*)::int AS impressions, sum(clicks)::int AS clicks,
+        count(clicked)::int AS clicked FROM cards GROUP BY version
+    ), totals AS (
+      SELECT count(*)::int AS "impressionCount", coalesce(sum(clicks),0)::int AS "clickCount",
+        count(clicked)::int AS clicked, count(DISTINCT "userId")::int AS people,
+        count(DISTINCT sid) FILTER (WHERE clicked IS NOT NULL)::int AS "clickSessions"
+      FROM cards
+    ), counts AS (
+      SELECT k, label, count(*)::int AS n
+      FROM events e LEFT JOIN "Product" p ON p.id=e.book LEFT JOIN "Category" c ON p."categoryId"=c.id
+      CROSS JOIN LATERAL (VALUES
+        ('hours', extract(hour FROM e.at AT TIME ZONE 'Asia/Ho_Chi_Minh')::int || ' giờ'),
+        ('views', CASE WHEN type='view_product' THEN p.name END),
+        ('categories', CASE WHEN type='view_product' THEN c.name END),
+        ('favorites', CASE WHEN type='favorite' THEN p.name END),
+        ('adds', CASE WHEN type='add_to_cart' THEN p.name END),
+        ('removes', CASE WHEN type='remove_cart' THEN p.name END),
+        ('keywords', CASE WHEN type='search' THEN keyword END),
+        ('empty', CASE WHEN type='search' AND results=0 THEN keyword END)
+      ) AS dimensions(k,label)
+      WHERE label IS NOT NULL GROUP BY k,label
+    ), ranked AS (
+      SELECT *, row_number() OVER (PARTITION BY k ORDER BY n DESC,label) AS position FROM counts
+    )
+    SELECT counters.*, totals.*,
+      (SELECT count(*)::int FROM attributed) AS "aiSales",
+      (SELECT count(*)::int FROM events WHERE type='visit') AS visits,
+      (SELECT count(*)::int FROM events WHERE type='search_click') AS "searchClicks",
+      (SELECT json_agg(versions ORDER BY impressions DESC) FROM versions) AS versions,
+      (SELECT json_agg(ranked ORDER BY position) FROM ranked WHERE position<=10) AS rankings
+    FROM counters CROSS JOIN totals`;
+  const lists = {
+    views: [],
+    categories: [],
+    favorites: [],
+    adds: [],
+    removes: [],
+    hours: [],
+    keywords: [],
+    empty: [],
   };
-  let visits = 0,
-    searchClicks = 0,
-    clickCount = 0,
-    impressionCount = 0;
-  for (const e of events) {
-    const s = sessions.get(e.sessionId) || { stage: 0, clicked: new Set() };
-    sessions.set(e.sessionId, s);
-    increment(maps.hours, ((e.at.getUTCHours() + 7) % 24) + ' giờ');
-    if (e.type === 'visit') visits++;
-    if (e.type === 'search_click') searchClicks++;
-    if (e.type === 'search' && e.keyword) {
-      increment(maps.keywords, e.keyword);
-      if (!e.results) increment(maps.empty, e.keyword);
-    }
-    if (e.type === 'view_product') {
-      increment(maps.views, e.product.name);
-      increment(maps.categories, e.product.category.name);
-      s.stage = Math.max(s.stage, 1);
-    }
-    if (e.type === 'favorite') increment(maps.favorites, e.product.name);
-    if (e.type === 'add_to_cart') {
-      increment(maps.adds, e.product.name);
-      s.cart = true;
-      if (s.stage === 1) s.stage = 2;
-    }
-    if (e.type === 'checkout' && s.stage === 2) s.stage = 3;
-    if (e.type === 'purchase') {
-      if (s.stage === 3) s.stage = 4;
-      if (s.cart) s.converted = true;
-      s.paid = true;
-      if (e.order.items.some((i) => s.clicked.has(i.productId))) s.aiSale = true;
-    }
-    if (e.type === 'impression') {
-      impressionCount++;
-      impressions.add(e.id);
-      if (e.userId) people.add(e.userId);
-    }
-    if (e.type === 'click' && impressions.has(e.impressionId)) {
-      clicks.add(e.impressionId);
-      clickCount++;
-      s.clicked.add(e.productId);
-    }
-  }
-  const count = (fn) => [...sessions.values()].filter(fn).length;
+  for (const { k, label, n } of data.rankings || []) lists[k].push([label, n]);
   return {
-    visits,
-    searchClicks,
-    sessions: sessions.size,
-    funnel: [1, 2, 3, 4].map((step) => count((s) => s.stage >= step)),
-    abandonment: ratio(
-      count((s) => s.cart && !s.converted),
-      count((s) => s.cart),
-    ),
-    conversion: ratio(
-      count((s) => s.paid),
-      sessions.size,
-    ),
-    people: people.size,
-    impressionCount,
-    clickCount,
-    ctr: ratio(clicks.size, impressionCount),
-    aiConversion: ratio(
-      count((s) => s.aiSale),
-      count((s) => s.clicked.size),
-    ),
-    lists: Object.fromEntries(Object.entries(maps).map(([k, v]) => [k, ranked(v)])),
+    buyingSessions: data.buyers,
+    visits: data.visits,
+    searchClicks: data.searchClicks,
+    sessions: data.sessions,
+    lists,
+    funnel: [data.viewed, data.added, data.checkouts, data.purchases],
+    abandonment: ratio(data.abandoned, data.carts),
+    conversion: ratio(data.buyers, data.sessions),
+    people: data.people,
+    impressionCount: data.impressionCount,
+    clickCount: data.clickCount,
+    ctr: ratio(data.clicked, data.impressionCount),
+    aiConversion: ratio(data.aiSales, data.clickSessions),
+    versions: (data.versions || []).map((row) => ({ ...row, ctr: ratio(row.clicked, row.impressions) })),
   };
 }
 export async function statistics(req, res) {
@@ -251,7 +247,7 @@ export async function statistics(req, res) {
   const unit = ['week', 'month', 'year'].includes(req.query.unit) ? req.query.unit : 'day';
   const revision = await version();
   const key = [
-    'statistics',
+    'statistics-v3',
     new URL(process.env.DATABASE_URL).pathname,
     revision,
     req.path,

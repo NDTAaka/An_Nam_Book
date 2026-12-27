@@ -37,10 +37,10 @@ const cards = [
   ['pending', 'Chờ xác nhận', Clock3],
   ['shipping', 'Đang giao hàng', Truck],
   ['low', 'Sắp hết hàng', PackageOpen],
-  ['cancelled', 'Tỷ lệ hủy', Ban, (v) => v + '%'],
+  ['cancelled', 'Tỷ lệ hủy', Ban, (v) => v.toLocaleString('vi-VN') + '%'],
   ['average', 'Trung bình mỗi đơn', Coins, money],
   ['units', 'Sách bán ra', BookOpen],
-  ['returning', 'Khách mua lại', Repeat, (v) => v + '%'],
+  ['returning', 'Khách mua lại', Repeat, (v) => v.toLocaleString('vi-VN') + '%'],
   ['profit', 'Lợi nhuận gộp', ChartLine, money],
 ];
 const palette = ['#226349', '#d59d42', '#6a94b4', '#a77eac', '#8fb184', '#b96251', '#86beba', '#815039'];
@@ -66,11 +66,27 @@ function Plot({ rows, field, label }) {
             axisLine={false}
             tickLine={false}
           />
-          <Tooltip formatter={(v) => [line ? money(v) : v, line ? 'Doanh thu' : 'Đơn hàng']} />
+          <Tooltip
+            labelFormatter={(v) => String(v).split('-').reverse().join('/')}
+            formatter={(v) => [line ? money(v) : v, line ? 'Doanh thu' : 'Đơn hàng']}
+          />
           {line ? (
-            <Line type="monotone" strokeWidth={3} dot={false} dataKey={field} stroke={palette[0]} />
+            <Line
+              type="monotone"
+              strokeWidth={3}
+              isAnimationActive={false}
+              dot={rows.length <= 7}
+              dataKey={field}
+              stroke={palette[0]}
+            />
           ) : (
-            <Bar dataKey={field} fill="#c7974f" radius={[4, 4, 0, 0]} />
+            <Bar
+              isAnimationActive={false}
+              maxBarSize={48}
+              dataKey={field}
+              fill="#c7974f"
+              radius={[4, 4, 0, 0]}
+            />
           )}
         </Chart>
       </ResponsiveContainer>
@@ -155,7 +171,7 @@ export function Dashboard({ page }) {
                       {delta != null && (
                         <small>
                           {delta > 0 ? '+' : ''}
-                          {delta}% so với kỳ trước
+                          {delta.toLocaleString('vi-VN')}% so với kỳ trước
                         </small>
                       )}
                     </section>
@@ -223,6 +239,12 @@ export function Dashboard({ page }) {
                 {report ? (
                   <>
                     <BooksTable title="Sách bán chậm" rows={r.slow} />
+                    {r.estimated > 0 && (
+                      <p>
+                        {r.estimated} đơn cũ thiếu mức giảm từng sách. Báo cáo phân bổ theo giá trị tiền sách
+                        trong đơn.
+                      </p>
+                    )}
                     <BooksTable title="Doanh thu từng đầu sách" rows={r.titles} />
                   </>
                 ) : (

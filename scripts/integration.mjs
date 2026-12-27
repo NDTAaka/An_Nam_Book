@@ -61,9 +61,18 @@ try {
   assert.equal((await product('S001')).stock, 1);
   await db.product.update({ where: { id: 'S002' }, data: { stock: stock2 } });
   const req = await order(loser);
+  const coupon = await success(admin('/admin/coupons', 'POST', {
+    code: 'QA' + randomUUID().slice(0,8).toUpperCase(), books: ['S001'], kind: 'percent',
+    value: 10, minimum: 0, quota: 1, perUser: 1, visible: true,
+    start: new Date(Date.now()-60000), end: new Date(Date.now()+60000)
+  }));
+  req.coupon = coupon.code;
+  req.quote = (await success(loser('/cart?coupon=' + coupon.code))).quote;
   const twins = await Promise.all([1, 2].map(() => success(loser('/orders', 'POST', req))));
   assert.equal(twins[0].id, twins[1].id);
   assert.equal(twins[0].items.length, 2);
+  assert.deepEqual(twins[0].items.map(i=>i.lineDiscount), [8000, 0]);
+  assert.equal(twins[0].total,157000);
   assert.equal(await db.event.count({ where: { orderId: twins[0].id, type: 'purchase' } }), 1);
   await success(admin('/admin/orders/' + twins[0].id, 'PATCH', { status: 'confirmed' }));
   assert.equal((await loser('/orders/' + twins[0].id + '/cancel', 'POST')).status, 409);
@@ -78,6 +87,25 @@ try {
   assert.equal(detail.payment, 'paid');
   assert.equal(detail.history.length, 6);
   assert.equal(await db.movement.count({ where: { orderId: detail.id, kind: 'sale' } }), detail.items.length);
+  assert.equal((await admin(orderPath, 'PATCH', { tracking:'stale', expectedRevision:0 })).status, 409);
+  const today = new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+  const reportPath = '?from='+today+'&to='+today;
+  const paid = await success(admin('/admin/reports'+reportPath));
+  assert.equal(paid.stats.revenue,157000);
+  assert.deepEqual(paid.titles.map(row=>row.revenue).sort((a,b)=>a-b),[72000,85000]);
+  const reversed = await success(admin(orderPath, 'PATCH', {
+    status:'returned', reason:'Hoàn hàng kiểm thử', expectedRevision:detail.revision
+  }));
+  assert.equal(reversed.payment, 'refund_pending');
+  assert.equal((await success(loser('/orders/' + detail.id))).payment, 'refund_pending');
+  assert.equal((await success(admin(orderPath, 'PATCH', { payment:'refunded' }))).payment, 'refunded');
+  await success(admin(orderPath, 'PATCH', { payment:'refunded' }));
+  assert.equal(await db.movement.count({ where: { orderId:detail.id, kind:'return' } }), detail.items.length);
+  assert.equal((await success(admin('/admin/dashboard'+reportPath))).stats.revenue, 0);
+  const searches = await Promise.all([1,2].map(()=>success(a('/events','POST',{
+    type:'search',eventId:randomUUID(),keyword:'Lịch sử'
+  }))));
+  assert.equal(searches.filter(r=>r.created).length,1);
   const imp = { type: 'impression', eventId: randomUUID(), productId: 'S003', position: 2, version: 'popular-v1' };
   await success(a('/events', 'POST', imp));
   assert.equal((await success(a('/events', 'POST', imp))).created, false);
@@ -117,6 +145,20 @@ try {
   assert.equal(empty.viewed, 0);
   assert.equal(empty.ctr, 0);
   assert.equal((await admin('/admin/report?from=sai&to=2000-01-01')).status, 400);
+  const insights = await success(admin('/admin/analytics?from=2000-01-01&to=2000-01-02'));
+  assert.deepEqual(insights.funnel, [10,4,0,0]);
+  assert.equal(insights.abandonment, 50);
+  assert.equal(insights.buyingSessions, 2);
+  assert.deepEqual([insights.impressionCount, insights.clickCount, insights.ctr], [20,6,15]);
+  const evaluate = '/admin/recommendations/evaluate?from=2000-01-02&to=2000-01-02';
+  assert.equal((await a(evaluate)).status,403);
+  assert.equal((await success(admin(evaluate))).users,0);
+  await db.product.updateMany({ data:{ createdAt:new Date('1999-12-01'), visible:true } });
+  await db.order.update({ where:{ id:'report-order-0' }, data:{ status:'completed', payment:'paid' } });
+  const score = await success(admin(evaluate));
+  assert.equal(score.users,1);
+  assert.deepEqual(score.rows.map(r=>r.method),['popular','content','hybrid']);
+  assert.equal(score.rows[2].ndcg,1);
   await accountChecks(db,a,b,success);
   await success(a('/logout', 'POST'));
   assert.equal((await a('/cart')).status, 401);

@@ -1,0 +1,56 @@
+# Overlay the isolated QA stack. Only the web client listens on the loopback interface.
+services:
+  lab-api:
+    image: nha-sach-api
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      ai:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://postgres@db:5432/ans_sim_${SIM_ID:?Set SIM_ID to a new numeric suffix}
+      REDIS_URL: redis://redis:6379
+      AI_URL: http://ai:8000
+      API_HOST: 0.0.0.0
+      SMTP_HOST: mailbox
+      SMTP_PORT: 1025
+      SIM_BOOKS: ${SIM_BOOKS:-1000}
+      SIM_USERS: ${SIM_USERS:-2000}
+      SIM_EVENTS: ${SIM_EVENTS:-100000}
+      SIM_ORDERS: ${SIM_ORDERS:-10000}
+      SIM_SEED: ${SIM_SEED:-1701}
+    command:
+      - sh
+      - -ec
+      - |
+        node -e "if(!/^[/]ans_sim_[0-9]+$$/.test(new URL(process.env.DATABASE_URL).pathname))process.exit(1)"
+        export JWT_SECRET=$$(openssl rand -hex 32) OTP_SECRET=$$(openssl rand -hex 32)
+        npm --prefix api/prisma run migrate
+        exec node api/src/server.js
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/api/ready').then(r=>process.exit(+!r.ok))"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+  lab-web:
+    image: nha-sach-web
+    build:
+      context: ..
+      dockerfile: web/Dockerfile
+      target: dev
+    depends_on:
+      lab-api:
+        condition: service_healthy
+    working_dir: /app/web
+    environment:
+      API_ORIGIN: http://lab-api:3001
+      VITE_FS_POLLING: "1"
+    volumes:
+      - ../web/src:/app/web/src:ro
+    ports: ["127.0.0.1::5173"]
+    command: ["npm", "exec", "--offline", "--", "vite", "--host", "0.0.0.0"]

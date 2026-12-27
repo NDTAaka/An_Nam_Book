@@ -168,7 +168,8 @@ try {
   await p.reload(); await p.getByText('Đã xác nhận',{exact:true}).waitFor();
   await admin.getByRole('link',{name:'Phân tích hành vi',exact:true}).click();
   await admin.getByRole('heading',{name:'Phễu mua hàng'}).waitFor();
-  assert.match(await admin.locator('main').innerText(),/Lượt chọn sách từ tìm kiếm · [1-9]/);
+  await admin.getByRole('button',{name:'Tìm kiếm',exact:true}).click();
+  await admin.getByText(/[1-9]\d* lượt chọn kết quả/).waitFor();
   assert.deepEqual(errors,[]);
   console.log('PASS Mailpit OTP, address, profile, search, COD, order snapshot, admin confirmation and report',id);
 } finally { await browser.close(); }

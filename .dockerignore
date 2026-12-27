@@ -5,3 +5,7 @@
 .env.*
 **/__pycache__
 reports/*.dump
+data/
+Data/
+backups/
+Fahasa_1000_sach.zip

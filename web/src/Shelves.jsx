@@ -1,22 +1,17 @@
 import React from 'react';
+import { track } from './tracking.js';
 import { recordSearchClick, Book, go, Result, useLoad } from './ui.jsx';
 
 export function newReleases(books) {
   const today = new Date(Date.now()+7*3600000).toISOString().slice(0,10);
   return books.filter(b=>b.isNew || (b.releasedAt && b.releasedAt.slice(0,10)<=today))
-    .map(b=>({...b,releasedAt:b.releasedAt||b.createdAt||today}))
-    .sort((a,b)=>Number(b.isNew)-Number(a.isNew) || b.releasedAt.localeCompare(a.releasedAt) || a.name.localeCompare(b.name,'vi'));
+    .sort((a,b)=>Number(b.isNew)-Number(a.isNew) || (b.releasedAt||'').localeCompare(a.releasedAt||'') || a.name.localeCompare(b.name,'vi'));
 }
 const formatDay = date => date.slice(0,10).split('-').reverse().join('/');
 function CategorySelect({ categories, value, onChange }) {
   return <label>Thể loại<select name="category" defaultValue={value} onChange={onChange}>
     <option value="">Tất cả thể loại</option>{categories.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}
   </select></label>;
-}
-function matches(book, params, category) {
-  const max=params.get('max'), min=params.get('min');
-  return (!category || book.categoryId===category)
-    && (!min || book.price>=Number(min)) && (!max || book.price<=Number(max));
 }
 function CatalogFilters({ categories, params, category }) {
   const min=params.get('min') || '', max=params.get('max') || '';
@@ -46,26 +41,42 @@ function CatalogFilters({ categories, params, category }) {
 }
 export function BookListing({ recent, params }) {
   const term = params.get('q') || '';
-  const books=useLoad(term ? '/products?' + new URLSearchParams({q: term}) : '/products'), cats=useLoad('/categories');
+  React.useEffect(() => {
+    if (term.trim()) track('search',{keyword:term});
+  }, [term]);
+  const cats=useLoad('/categories');
   const base=recent?'/sach-moi':'/danh-muc-sach';
   const topic=params.get('the-loai');
   const topicCategory=cats.data?.find(c=>c.name===topic || (topic==='Lịch sử - Văn hóa' && c.name==='Lịch sử'));
   const category=params.get('category') || topicCategory?.id || '';
-  const filtered=books.data?.filter(b=>(!topic || category) && matches(b,params,category)) || [];
-  const sort=params.get('sort');
-  const rows=recent ? newReleases(filtered) : filtered;
-  if (!recent && ['asc','desc'].includes(sort)) rows.sort((a,b)=>(a.price-b.price)*(sort==='asc'?1:-1));
-  if (!recent && sort==='new') rows.sort((a,b)=>(b.releasedAt || '').localeCompare(a.releasedAt || ''));
+  const request=new URLSearchParams(params);
+  request.set('category',category || (topic?'__none__':''));
+  request.set('recent',recent?'1':'0');
+  request.set('paged','1');
+  request.set('size','20');
+  const books=useLoad('/products?'+request);
+  const {rows:items=[],page=1,total=0,size=20}=books.data||{};
+  const rows=recent?newReleases(items):items;
+  const pageLink=n=>{
+    const next=new URLSearchParams(params);
+    next.set('page',n);
+    return base+'?'+next;
+  };
   return <><h1>{recent?'Sách mới':'Danh mục sách'}</h1>
     <Result state={cats} empty={null}>{categories=>recent ?
       <div className="release-filter"><CategorySelect key={category} categories={categories} value={category}
         onChange={e=>go(base+(e.target.value?'?'+new URLSearchParams({category:e.target.value}):''))}/></div>
       : <CatalogFilters key={params.toString()} categories={categories} params={params} category={category}/>}</Result>
     <Result state={books} empty={null}>{()=><>
-      <p className="result-count" role="status">{rows.length} kết quả</p>
+      <p className="result-count" role="status">{total} kết quả</p>
       {rows.length ? <div className="shelf">{rows.map(b=><div key={b.id}><Book book={b} onClick={term ? () => recordSearchClick(b.id) : undefined}/>
-        {recent && <small className="release-date">Phát hành <time dateTime={b.releasedAt.slice(0,10)}>{formatDay(b.releasedAt)}</time></small>}</div>)}</div>
+        {recent && b.releasedAt && <small className="release-date">Phát hành <time dateTime={b.releasedAt.slice(0,10)}>{formatDay(b.releasedAt)}</time></small>}</div>)}</div>
         : <p className="notice">Không tìm thấy sách phù hợp. <a href={base}>Xóa bộ lọc</a></p>}
+      {total>size&&<nav className="shelf-pages" aria-label="Trang sách">
+        {page>1&&<a href={pageLink(page-1)}>← Trang trước</a>}
+        <span>Trang {page} / {Math.ceil(total/size)}</span>
+        {page*size<total&&<a href={pageLink(page+1)}>Trang sau →</a>}
+      </nav>}
     </>}</Result></>;
 }
 

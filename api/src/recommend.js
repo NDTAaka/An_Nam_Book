@@ -35,7 +35,7 @@ export async function recommendations(user) {
       if (items.length === hit.ranks.length) return { items, version: hit.version, cached: true };
     }
   }
-  const products = await db.product.findMany({ include: { category: true }, orderBy: { id: 'asc' } });
+  const products = await db.product.findMany({ where:{visible:true},include: { category: true }, orderBy: { id: 'asc' } });
   const candidates = products.filter(p => p.visible && p.stock > 0 && !excluded.has(p.id)).map(p => p.id);
   const counts = await db
     .$queryRaw`SELECT i."productId" AS id, count(DISTINCT e."sessionId")::int AS n FROM "Event" e JOIN "OrderItem" i ON i."orderId"=e."orderId" JOIN "Order" o ON o.id=e."orderId" WHERE o.status NOT IN ('cancelled','returned') AND e.type='purchase' AND e.at>=${new Date(+stamp-30*86400000)} AND e.at<${stamp} GROUP BY i."productId"`;

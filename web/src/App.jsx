@@ -1,3 +1,4 @@
+import { configure, track } from './tracking.js';
 import React, { useEffect, useState } from 'react';
 import { api, go, Result, useAction, useLoad } from './ui.jsx';
 import { Catalog, Detail, FeaturedDetail, Recommendations } from './Store.jsx';
@@ -5,6 +6,7 @@ import { About, Journal, Shop } from './Reading.jsx';
 import { Bestsellers, BookListing } from './Shelves.jsx';
 import { currentPath, followLink } from './router.js';
 import { Order, Orders } from './Orders.jsx';
+import {PaymentPage} from './Payment.jsx';
 import Cart from './Cart.jsx';
 import Account from './Account.jsx';
 import Checkout from './Checkout.jsx';
@@ -37,17 +39,31 @@ export default function App() {
   const [revision, change] = useState(0), session = useLoad('/session'), action = useAction();
   const user = session.data?.user;
   const shop=useLoad('/shop');
-  useEffect(()=>{
-    if(session.data&&(!user||user.role==='customer')&&!path.startsWith('/admin'))
-      api('/events','POST',{type:'visit',eventId:crypto.randomUUID()}).catch(()=>{});
-  },[path,!!session.data]);
+  const trackedPage=React.useRef();
+  React.useLayoutEffect(()=>{
+    if(!session.data)return;
+    configure(session.data);
+    const {pathname,searchParams:params}=new URL(path,location.origin);
+    const key=JSON.stringify([path,session.data.user?.id,session.data.analytics]);
+    if(trackedPage.current===key)return;
+    trackedPage.current=key;
+    if (/^\/(admin|quan-tri)(\/|$)/.test(pathname) ||
+        (pathname==='/dang-nhap' && /^\/(admin|quan-tri)(\/|$)/.test(params.get('next')||'')))return;
+    track('visit');
+    const categoryId=params.get('category');
+    if(categoryId)track('view_category',{categoryId});
+    if(['sort','min','max'].some(k=>params.get(k)))track('filter_product',{categoryId,sort:params.get('sort'),price:!!(params.get('min')||params.get('max'))});
+  },[path,session.data]);
   const changed = () => change(n => n + 1);
   useEffect(() => {
+    const expire = () => session.retry();
+    window.addEventListener('admin-expired', expire);
     const sync = () => setPath(currentPath());
     window.addEventListener('popstate', sync);
     window.addEventListener('hashchange', sync);
     document.addEventListener('click', followLink);
     return () => {
+      window.removeEventListener('admin-expired', expire);
       window.removeEventListener('popstate', sync);
       window.removeEventListener('hashchange', sync);
       document.removeEventListener('click', followLink);
@@ -60,7 +76,7 @@ export default function App() {
     const target = document.getElementById(params.get('muc') || '');
     if (target) target.scrollIntoView(); else window.scrollTo(0, 0);
   }, [path]);
-  const needLogin = ['gio','gio-hang','thanh-toan','tai-khoan','don','quan-tri','admin'].includes(page);
+  const needLogin = ['giao-dich','gio','gio-hang','thanh-toan','tai-khoan','don','quan-tri','admin'].includes(page);
   useEffect(() => {
     if (needLogin && session.data && !user) {
       history.replaceState(null, '', '/dang-nhap?next='+encodeURIComponent(path));
@@ -68,20 +84,22 @@ export default function App() {
     }
   }, [path, needLogin, session.data, user]);
   let content;
+  if (!session.data && !session.error) return <p role="status">Đang tải…</p>;
   if (page === 'ket-noi') content = <Health/>;
   else if (needLogin && session.data === undefined) content = <Result state={session}/>;
   else if (['dang-nhap','dang-ky','quen-mat-khau'].includes(page) || (!user && needLogin)) content =
-    <Login key={page} mode={page === 'dang-ky' ? 'register' : page === 'quen-mat-khau' ? 'reset' : 'login'} completed={params.get('hoan-tat')} next={params.get('next') || (needLogin ? path : '/')} onUser={u=>{if (u) session.setData({user:u}); else session.retry(); changed();}}/>;
+    <Login key={page} mode={page === 'dang-ky' ? 'register' : page === 'quen-mat-khau' ? 'reset' : 'login'} completed={params.get('hoan-tat')} next={params.get('next') || (needLogin ? path : '/')} onUser={()=>{session.retry(); changed();}}/>;
   else if (page === 'gioi-thieu') content = <About/>;
-  else if (page === 'tin-sach') content = <Journal slug={id}/>;
+  else if (page === 'tin-sach') content = <Result state={shop}>{()=><Journal slug={id}/>}</Result>;
   else if (page === 'sach-noi-bat' && id === 'nha-gia-kim') content = <FeaturedDetail user={user} onChange={changed}/>;
   else if (page === 'sach-ban-chay') content = <Bestsellers params={params}/>;
   else if (page === 'danh-muc-sach' && params.get('goi-y')==='1') content = <Recommendations revision={revision}/>;
   else if (page === 'danh-muc-sach' || page === 'sach-moi') content = <BookListing recent={page==='sach-moi'} params={params}/>;
   else if (page === 'sach' && id) content = <Detail key={id} id={id} user={user} onChange={changed}/>;
+  else if(page==='giao-dich'&&id) content=<PaymentPage id={id}/>;
   else if (page === 'gio-hang') content = <Cart user={user} changed={changed}/>;
   else if (page === 'gio' || page === 'thanh-toan') content = <Checkout user={user} changed={changed}/>;
-  else if (page === 'tai-khoan') content = <Account signedOut={() => { session.setData({user:null}); go('/dang-nhap?hoan-tat=reset'); }} user={user} tab={params.get('muc')} onProfile={u=>session.setData({user:u})}/>;
+  else if (page === 'tai-khoan') content = <Account signedOut={() => { session.setData({user:null}); go('/dang-nhap?hoan-tat=reset'); }} user={user} tab={params.get('muc')} onProfile={u=>session.setData({...session.data,user:u})}/>;
   else if (page === 'don' && !(id && params.get('quan-tri')==='1')) content = id ? <Order id={id}/> : <Orders/>;
   else if (page==='admin' || page==='quan-tri' || page==='don') return <React.Suspense fallback={<p>Đang tải…</p>}>
     <Admin path={page==='don'?'/admin/orders/'+id:path} user={user} logout={async()=>{await api('/logout','POST');session.setData({user:null});go('/dang-nhap');}}/>
@@ -96,5 +114,12 @@ export default function App() {
     <main className={!page || page==='sach-noi-bat' || (page==='sach'&&id) ? 'full-page' : 'page wrap'}>
       {action.message && <p role="alert">{action.message}</p>}{content}
     </main><Footer/>
+    {(!user||user.role==='customer')&&<label className="wrap check-line">
+      <input type="checkbox" disabled={action.busy||!!navigator.globalPrivacyControl} checked={session.data?.analytics!==false&&!navigator.globalPrivacyControl}
+        onChange={e=>{const enabled=e.target.checked;action.run(async()=>{
+          await api('/privacy','PUT',{enabled});session.retry();
+          return enabled?'Đã bật phân tích.':'Đã dừng ghi nhận hành vi.';
+        })}}/> Cho phép phân tích hành vi và cá nhân hóa gợi ý
+    </label>}
   </Shop.Provider>;
 }

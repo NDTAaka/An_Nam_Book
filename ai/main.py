@@ -1,13 +1,19 @@
-from fastapi import FastAPI
+from collections import OrderedDict
+from fastapi import FastAPI, HTTPException
+from catalog import router as catalog_router
+from intelligence import Model, benchmark, VERSION
+from segments import segments
 from pydantic import BaseModel
 from datetime import datetime, timezone
 from threading import Lock
+from evaluation import evaluate
 from ranker import MODEL, rank, vectors, documents_for
 
 training = Lock()
 last_fit = None
 
 app = FastAPI(title="Gợi ý sách")
+app.include_router(catalog_router)
 
 
 class Product(BaseModel):
@@ -50,3 +56,61 @@ def recommend(query: Query):
     ranks = rank([p.model_dump() for p in query.products],
                  [e.model_dump() for e in query.history], query.candidates, related=query.related)
     return {"version": MODEL["version"], "ranks": ranks}
+
+
+class Profile(BaseModel):
+    history: list[Interaction]
+    targets: list[str]
+
+
+class Evaluation(BaseModel):
+    products: list[Product]
+    profiles: list[Profile]
+    baskets: list[list[str]]
+    popularity: dict[str, int]
+
+
+@app.post("/internal/evaluate")
+def score(query: Evaluation):
+    return {"version": MODEL["version"], **evaluate(**query.model_dump())}
+
+models = OrderedDict()
+
+
+@app.post("/internal/build")
+def build(data: dict):
+    with training:
+        model = Model(data["products"], data["events"], data["cutoff"], data.get("weights"))
+        if not model.products or not model.text.nnz or not model.cf.nnz:
+            raise HTTPException(422, "Insufficient data")
+        models[data["id"]] = model
+        while len(models) > 4:
+            models.popitem(last=False)
+    return dict(algorithm=VERSION, products=len(model.products), users=len(model.history),
+                interactions=len(data["events"]), features=model.text.shape[1])
+
+
+@app.post("/internal/suggest")
+def suggest(data: dict):
+    model = models.get(data["id"])
+    if model is None:
+        raise HTTPException(404, "Reload snapshot")
+    recent = data.get("recent", [])
+    history = [e for e in model.history.get(data.get("subject"), []) if e[0] not in data.get("reset", [])]
+    if data.get("isolated"):
+        history = []
+    # A live build can already contain some of the most recent events.
+    existing = set(history)
+    combined = history + [tuple(e) for e in recent if tuple(e) not in existing]
+    prepared = model.scores(combined, data["now"], data.get("excluded", []), recent)
+    return model.rank(prepared, data["mode"], data.get("blend"), explain=True)
+
+
+@app.post("/internal/benchmark")
+def evaluate_temporal(data: dict):
+    return benchmark(data)
+
+
+@app.post("/internal/segments")
+def cluster(data: dict):
+    return segments(data["rows"], data.get("rules"))

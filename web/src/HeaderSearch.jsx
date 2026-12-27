@@ -1,3 +1,4 @@
+import {track} from './tracking.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { api, Cover, go, money, recordSearchClick } from './ui.jsx';
 
@@ -17,7 +18,6 @@ export default function HeaderSearch({ query, open, show, close, trigger }) {
       api('/search?' + new URLSearchParams({ q: term })).then(
         data => { if (current) {
           setResponse({term,data});
-          if(term)api('/events','POST',{type:'search',keyword:term,eventId:crypto.randomUUID()}).catch(()=>{});
         } },
         e => { if (current) setResponse({ term, error: e.message }); });
     }, term ? 250 : 0);
@@ -33,10 +33,14 @@ export default function HeaderSearch({ query, open, show, close, trigger }) {
     ...books.map(book => ({ label:book.name, book, href:'/sach/' + encodeURIComponent(book.id) })),
     ...(term ? [{ label:'Xem tất cả kết quả cho “' + term + '”', href:all }] : [])
   ];
+  function selectBook(book) {
+    if (term) track('search',{keyword:term});
+    recordSearchClick(book.id);
+  }
   function option(index) {
     const { href, label, book } = choices[index];
     return <a key={href} role="option" id={'suggestion-'+index} aria-selected={active === index}
-      href={href} tabIndex={-1} onClick={() => { if (book) recordSearchClick(book.id); close(); }}>
+      href={href} tabIndex={-1} onClick={() => { if (book) selectBook(book); close(); }}>
       {book ? <><span className="suggest-cover"><Cover book={book}/></span>
         <span><strong>{label}</strong><small>{book.author}</small></span><b>{money(book.price)}</b></> : label}
     </a>;
@@ -44,7 +48,7 @@ export default function HeaderSearch({ query, open, show, close, trigger }) {
   function submit(event) {
     event.preventDefault();
     const choice = open && choices[active];
-    if (choice?.book) recordSearchClick(choice.book.id);
+    if (choice?.book) selectBook(choice.book);
     close(); go(choice?.href || all);
   }
   return <form className="header-search" data-panel="search" role="search" onSubmit={submit}>

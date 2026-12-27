@@ -1,3 +1,5 @@
+import { record } from './events.js';
+import { randomUUID } from 'node:crypto';
 import { db } from '../prisma/store.js';
 import { digest, fail, string } from './security.js';
 import { activeOrders, amount, audit, list, oneOf, optional, search, settings } from './operations.js';
@@ -43,7 +45,9 @@ async function content(tx, key, b, id) {
     };
   }
   if (key === 'review') return { visible, reply: optional(b.reply, 'phản hồi', 2000) };
-  const data = { visible, title: string(b.title, 'tiêu đề'), image: image(b.image) };
+  const data = { visible, title: string(b.title, 'tiêu đề'),
+    image: key === 'post' && ['/art/hero.png','/art/literature.png','/art/arts.png'].includes(b.image)
+      ? b.image : image(b.image) };
   if (key === 'post')
     return {
       ...data,
@@ -95,7 +99,7 @@ export function installPublic(api, customer) {
   api.get('/reviews/:id', async (req, res) =>
     res.json(
       await db.review.findMany({
-        where: { productId: req.params.id, visible: true },
+        where: { productId: req.params.id, visible: true,product:{visible:true} },
         select: { id: true, content: true, stars: true, reply: true, user: { select: { name: true } } },
         orderBy: { createdAt: 'desc' },
       }),
@@ -112,10 +116,13 @@ export function installPublic(api, customer) {
       visible: false,
       reply: null,
     };
-    await db.review.upsert({
+    await db.$transaction(async tx=>{
+    await tx.review.upsert({
       where: { productId_userId: { productId, userId } },
       update: data,
       create: { ...data, productId, userId },
+    });
+    await record(tx,req,{id:randomUUID(),type:'rate_product',productId,metadata:{stars:data.stars}});
     });
     res.json({ ok: true });
   });

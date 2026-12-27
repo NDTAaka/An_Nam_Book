@@ -1,3 +1,5 @@
+import { Prisma } from '../prisma/store.js';
+import { checkPublication, installBusiness, verified } from './book-business.js';
 import { randomUUID } from 'node:crypto';
 import { db } from '../prisma/store.js';
 import { fail, string } from './security.js';
@@ -41,7 +43,7 @@ async function saveBook(tx, user, raw, id) {
     categoryId = string(raw.categoryId, 'danh mục');
   const isbn = optional(raw.isbn, 'ISBN', 20)?.replace(/[- ]/g, '') || null;
   if (isbn && !/^(?:\d{9}[\dX]|\d{13})$/.test(isbn)) fail(400, 'ISBN phải có 10 hoặc 13 ký tự.');
-  const price = amount(raw.price, 'giá bán'),
+  const price = optionalInt(raw.price, 'giá bán'),
     listPrice = optionalInt(raw.listPrice, 'giá niêm yết');
   if (listPrice != null && listPrice < price) fail(400, 'Giá niêm yết phải lớn hơn hoặc bằng giá bán.');
   const authorNames = [
@@ -51,8 +53,8 @@ async function saveBook(tx, user, raw, id) {
         .map((n) => string(n, 'tác giả')),
     ),
   ];
-  await tx.author.createMany({ data: authorNames.map(name => ({ name })), skipDuplicates: true });
-  const authors = authorNames.map(name => ({ name }));
+  await tx.author.createMany({ data: authorNames.map((name) => ({ name })), skipDuplicates: true });
+  const authors = authorNames.map((name) => ({ name }));
   const releasedAt = raw.releasedAt ? new Date(raw.releasedAt) : null;
   if (releasedAt && isNaN(+releasedAt)) fail(400, 'Ngày phát hành không hợp lệ.');
   if (raw.gallery && (!Array.isArray(raw.gallery) || raw.gallery.length > 12))
@@ -70,32 +72,44 @@ async function saveBook(tx, user, raw, id) {
     visible: flag(raw.visible),
     releasedAt,
     publisherId: optional(raw.publisherId, 'nhà xuất bản'),
-    coverUrl: image(raw.coverUrl),
+    coverUrl: id && raw.coverUrl === '/api/books/' + id + '/cover' ? raw.coverUrl : image(raw.coverUrl),
     gallery: (raw.gallery || []).map(image),
     featured: flag(raw.featured ?? false),
     isNew: flag(raw.isNew ?? false),
     details: fields(raw.details),
-    stock: amount(raw.stock, 'tồn kho', 0, 1000000),
+    stock: raw.stock == null || raw.stock === '' ? null : amount(raw.stock, 'tồn kho', 0, 1000000),
   };
   if (raw.cost !== undefined) data.cost = optionalInt(raw.cost, 'giá nhập');
   let before = 0;
   if (id) {
-    const [old] = await tx.$queryRaw`SELECT stock,"deletedAt" FROM "Product" WHERE id=${id} FOR UPDATE`;
+    const [old] =
+      await tx.$queryRaw`SELECT stock,"deletedAt",source,"categoryId","categoryInferred","coverUrl",publication,"updatedAt" FROM "Product" WHERE id=${id} FOR UPDATE`;
     if (!old || old.deletedAt) fail(409, 'Hãy khôi phục sách trước khi sửa.');
     before = old.stock;
-    if (raw.originalStock != null && raw.originalStock !== before)
+    if (data.coverUrl?.startsWith('/api/books/') && data.coverUrl !== old.coverUrl)
+      fail(400, 'Ảnh bìa không hợp lệ.');
+    data.categoryInferred =
+      old.categoryInferred && categoryId === old.categoryId && raw.confirmCategory !== true;
+    if (before != null && data.stock == null) fail(400, 'Không được xóa số lượng đã ghi nhận.');
+    if (raw.updatedAt && raw.updatedAt !== old.updatedAt.toISOString())
+      fail(409, 'Sách đã thay đổi, hãy tải lại.');
+    checkPublication({ ...data, source: old.source });
+    if (raw.originalStock !== undefined && raw.originalStock !== before)
       fail(409, 'Tồn kho đã thay đổi. Hãy tải lại sách.');
   }
+  if (!id) checkPublication(data);
+  if (!data.visible && (data.price == null || data.stock == null || data.categoryInferred))
+    data.publication = 'DRAFT';
   const row = id
     ? await tx.product.update({ where: { id }, data })
     : await tx.product.create({ data: { ...data, id: key } });
-  if (before !== data.stock)
+  if (data.stock != null && before !== data.stock)
     await movement(
       tx,
       user,
       key,
-      before,
-      data.stock - before,
+      before ?? 0,
+      data.stock - (before ?? 0),
       'adjust',
       id ? 'Sửa số lượng trên hồ sơ sách' : 'Tồn đầu kỳ',
     );
@@ -103,6 +117,7 @@ async function saveBook(tx, user, raw, id) {
   return row;
 }
 export function installCatalog(api) {
+  installBusiness(api);
   api.get('/admin/options', async (req, res) => {
     const entries = await Promise.all(
       Object.entries(entities).map(async ([path, key]) => [
@@ -184,7 +199,24 @@ export function installCatalog(api) {
     const q = req.query,
       where = search(q, ['name', 'isbn', 'author', 'id']);
     where.deletedAt = q.status === 'deleted' ? { not: null } : null;
-    if (q.status === 'visible' || q.status === 'hidden') where.visible = q.status === 'visible';
+    if (q.status === 'draft' || q.status === 'hidden' || q.status === 'visible')
+      where.publication = { draft: 'DRAFT', hidden: 'HIDDEN', visible: 'PUBLISHED' }[q.status];
+    if (q.source) where.source = oneOf(q.source, ['FAHASA', 'MANUAL', 'DEMO']);
+    if (q.missing === 'review') where.categoryInferred = true;
+    if (q.missing === 'price') where.AND = { price: null };
+    if (q.missing === 'stock') where.AND = { stock: null };
+    if (q.missing === 'details')
+      where.AND = {
+        OR: [
+          { price: null },
+          { stock: null },
+          { listPrice: null },
+          { cost: null },
+          { isbn: null },
+          { categoryInferred: true },
+          { details: { path: ['pages'], equals: Prisma.AnyNull } },
+        ],
+      };
     if (q.categoryId) where.categoryId = string(q.categoryId, 'danh mục');
     if (q.min || q.max)
       where.price = {
@@ -195,11 +227,27 @@ export function installCatalog(api) {
     if (q.stock === 'empty') where.stock = 0;
     if (q.stock === 'available') where.stock = { gt: 0 };
     const sort = oneOf(q.sort || 'id', ['id', 'price', 'name', 'stock', 'createdAt']);
-    const result = await list(db.product, q, {
-      where,
-      include: { category: true, publisher: true },
-      orderBy: [{ [sort]: q.dir === 'desc' ? 'desc' : 'asc' }, { id: 'asc' }],
-    });
+    const size = req.path.endsWith('/books') ? 20 : 15;
+    const result = await list(
+      db.product,
+      { size, ...q },
+      {
+        where,
+        include: { category: true, publisher: true, supplier: true },
+        orderBy: [{ [sort]: q.dir === 'desc' ? 'desc' : 'asc' }, { id: 'asc' }],
+      },
+    );
+    if (req.path.endsWith('/books')) {
+      result.canHideDemo = await verified(db);
+      const ids = result.rows.filter((b) => b.source === 'FAHASA').map((b) => b.id);
+      if (ids.length) {
+        const records = await db.$queryRaw`SELECT "productId", payload->>'author' "originalAuthor",
+          payload->>'suggestedCategory' "suggestedCategory", (payload->>'similarity')::float8 similarity
+          FROM "ProductOrigin" WHERE "productId"=ANY(${ids}::text[])`;
+        const metadata = new Map(records.map((r) => [r.productId, r]));
+        for (const book of result.rows) book.importInfo = metadata.get(book.id);
+      }
+    }
     const sold = await db.orderItem.groupBy({
       by: ['productId'],
       where: { productId: { in: result.rows.map((b) => b.id) }, order: { status: 'completed' } },
@@ -245,13 +293,19 @@ export function installCatalog(api) {
     const { ids, action } = req.body;
     if (!Array.isArray(ids) || !ids.length || ids.length > 100) fail(400, 'Chọn từ 1 đến 100 sách.');
     oneOf(action, ['show', 'hide', 'delete', 'restore']);
+    const keys = ids.map((id) => string(id, 'mã sách', 60));
     const data = { visible: action === 'show' };
     if (action === 'delete' || action === 'restore') data.deletedAt = action === 'delete' ? new Date() : null;
     res.json(
       await db.$transaction(async (tx) => {
+        if (action === 'show') {
+          const books =
+            await tx.$queryRaw`SELECT source,price,stock,"categoryInferred" FROM "Product" WHERE id=ANY(${keys}::text[]) ORDER BY id FOR UPDATE`;
+          for (const book of books) checkPublication({ ...book, visible: true });
+        }
         const result = await tx.product.updateMany({
           where: {
-            id: { in: ids.map((id) => string(id, 'mã sách')) },
+            id: { in: keys },
             deletedAt: action === 'restore' ? { not: null } : null,
           },
           data,
@@ -281,13 +335,21 @@ export function installCatalog(api) {
           const prior = await tx.movement.findUnique({ where: { id: requestId } });
           if (prior) {
             const quantity = prior.kind === 'adjust' ? prior.after : Math.abs(prior.delta);
-            if (prior.actor !== identity(req.user) || prior.productId !== id || prior.kind !== kind ||
-                quantity !== n || prior.reason !== reason) fail(409, 'Mã giao dịch đã được sử dụng.');
+            if (
+              prior.actor !== identity(req.user) ||
+              prior.productId !== id ||
+              prior.kind !== kind ||
+              quantity !== n ||
+              prior.reason !== reason
+            )
+              fail(409, 'Mã giao dịch đã được sử dụng.');
             return prior;
           }
         }
         if (kind === 'threshold') await tx.product.update({ where: { id }, data: { minStock: n } });
         else {
+          if (book.stock == null && kind === 'out') fail(409, 'Chưa nhập tồn đầu kỳ.');
+          book.stock ??= 0;
           const delta = kind === 'adjust' ? n - book.stock : kind === 'in' ? n : -n;
           if (book.stock + delta < 0) fail(409, 'Tồn kho không đủ.');
           await tx.product.update({ where: { id }, data: { stock: book.stock + delta } });

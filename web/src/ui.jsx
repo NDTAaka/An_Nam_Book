@@ -1,6 +1,8 @@
+import { track } from './tracking.js';
 import React, { useEffect, useRef, useState } from 'react';
 export const money = n => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(n);
 export const date = n => new Date(n).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+export const payment = { pending:'Chờ xác minh',processing:'Đang xử lý',failed:'Thanh toán thất bại',expired:'Hết hạn',cancelled:'Đã hủy',partially_refunded:'Đã hoàn một phần',review:'Cần đối soát', paid: 'Đã thanh toán', unpaid: 'Chưa thanh toán', refund_pending: 'Chờ hoàn tiền', refunded: 'Đã hoàn tiền' };
 export const statuses = { pending: 'Chờ xác nhận', confirmed: 'Đã xác nhận', preparing:'Đang chuẩn bị hàng', shipping:'Đang giao hàng', delivered:'Đã giao hàng', returned:'Hoàn trả', completed: 'Hoàn thành', cancelled: 'Đã hủy' };
 export { go } from './router.js';
 export async function api(path, method = 'GET', body) {
@@ -9,6 +11,7 @@ export async function api(path, method = 'GET', body) {
       ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal
         .timeout(20000) }); } catch { throw Error('Không thể kết nối với máy chủ. Vui lòng thử lại.'); }
   const data = await res.json().catch(() => null);
+  if (res.status === 401 && path.startsWith('/admin/')) window.dispatchEvent(new Event('admin-expired'));
   if (!res.ok || data === null) throw Object.assign(Error(data?.error || 'Máy chủ chưa sẵn sàng.'), { cart: data?.cart, status: res.status, retryAfter: data?.retryAfter });
   return data;
 }
@@ -50,7 +53,7 @@ export function categoryArt(categoryId) {
   return '/art/' + (artwork[categoryId] || 'literature') + '.png';
 }
 export function Cover({ book }) {
-  if (book.coverUrl) return <img className="cover printed-cover" src={book.coverUrl} alt=""/>;
+  if (book.coverUrl) return <img className="cover printed-cover" loading="lazy" decoding="async" src={book.coverUrl} alt=""/>;
   return <div className={'cover tone-'+book.categoryId} aria-hidden="true">
     <span>{book.author}</span><strong>{book.name}</strong>
     <img className="jacket-art" src={categoryArt(book.categoryId)} alt="" loading="lazy"/>
@@ -58,7 +61,7 @@ export function Cover({ book }) {
   </div>;
 }
 export function recordSearchClick(productId) {
-  api('/events','POST',{eventId:crypto.randomUUID(), type:'search_click', productId}).catch(() => {});
+  track('search_click',{productId});
 }
 export function Book({ book, onClick, rank }) {
   const discounted = book.listPrice > book.price;

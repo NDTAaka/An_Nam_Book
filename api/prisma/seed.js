@@ -7,9 +7,10 @@ if (!password || password.length < 10) throw Error('Đặt DEMO_PASSWORD dài í
 const data = fixture({ full, end: process.env.DEMO_END || END });
 const passwordHash = await hashPassword(password);
 try {
+  if(await db.product.count({where:{source:'FAHASA'}})) throw Error('Đã có dữ liệu FAHASA. Chỉ nạp demo trong database thử riêng.');
   await db.$transaction(async tx => {
     await tx.category.createMany({ data: data.categories, skipDuplicates: true });
-    await tx.product.createMany({ data: data.products, skipDuplicates: true });
+    await tx.product.createMany({ data: data.products.map(p=>({...p,source:'DEMO',sourceId:p.id})), skipDuplicates: true });
     // Backfill only matching demo titles that were seeded before release dates existed.
     const undated = await tx.product.findMany({ where: { releasedAt: null }, select: { id: true, name: true } });
     const samples = new Map(data.products.map(p => [p.id, p]));
@@ -21,9 +22,9 @@ try {
     }
     await tx.user.createMany({ data: [...data.users.map(u => ({ ...u, passwordHash })), { id: 'demo-admin',
         name: 'Quản trị', email: 'admin@demo.test', passwordHash, role: 'super_admin' }], skipDuplicates: true });
-    await tx.$executeRaw`INSERT INTO "Author"(id,name) SELECT DISTINCT md5(author),author FROM "Product" ON CONFLICT DO NOTHING`;
+    await tx.$executeRaw`INSERT INTO "Author"(id,name) SELECT DISTINCT md5(author),author FROM "Product" WHERE source='DEMO' ON CONFLICT DO NOTHING`;
     await tx.$executeRaw`INSERT INTO "_AuthorToProduct"("A","B") SELECT a.id,p.id FROM "Product" p JOIN "Author" a ON a.name=p.author
-      WHERE NOT EXISTS (SELECT 1 FROM "_AuthorToProduct" x WHERE x."B"=p.id) ON CONFLICT DO NOTHING`;
+      WHERE p.source='DEMO' AND NOT EXISTS (SELECT 1 FROM "_AuthorToProduct" x WHERE x."B"=p.id) ON CONFLICT DO NOTHING`;
     const orderRows = data.orders.map(({ items, ...o }) => ({ ...o, payment: o.status === 'completed' ? 'paid' : 'unpaid' }));
     const lines = data.orders.flatMap(o => o.items.map(i => ({ ...i, orderId: o.id })));
     if (orderRows.length) {

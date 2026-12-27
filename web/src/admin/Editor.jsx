@@ -1,6 +1,64 @@
 import React, { useState } from 'react';
-import { api } from '../ui.jsx';
+import ArticleBody from '../ArticleBody.jsx';
+import { api, useLoad, Result } from '../ui.jsx';
 import { roles, useTask, Modal } from './Common.jsx';
+function ArticleEditor({ value, disabled, update }) {
+  const ref = React.useRef(null);
+  function format(marker) {
+    const { selectionStart: start, selectionEnd: end } = ref.current;
+    const selected = value.slice(start, end) || 'Nội dung';
+    const head = value.slice(0, start);
+    const insert =
+      marker === '**'
+        ? marker + selected + marker
+        : (head && !head.endsWith('\n') ? '\n' : '') +
+          selected
+            .split('\n')
+            .map((s) => marker + s)
+            .join('\n');
+    update('content', head + insert + value.slice(end));
+    requestAnimationFrame(() => {
+      const field = ref.current;
+      field?.focus();
+      const offset = head.length + insert.indexOf(selected.split('\n')[0]);
+      field?.setSelectionRange(offset, offset + selected.length);
+    });
+  }
+  return (
+    <div className="wide">
+      {!disabled && (
+        <div className="tools">
+          <button type="button" onClick={() => format('## ')}>
+            Tiêu đề phụ
+          </button>
+          <button type="button" onClick={() => format('**')}>
+            In đậm
+          </button>
+          <button type="button" onClick={() => format('- ')}>
+            Danh sách
+          </button>
+        </div>
+      )}
+      <label>
+        Nội dung bài viết
+        <textarea
+          ref={ref}
+          rows={12}
+          name="content"
+          required
+          maxLength={50000}
+          value={value || ''}
+          disabled={disabled}
+          onChange={(e) => update('content', e.target.value)}
+        />
+      </label>
+      <details open={disabled}>
+        <summary>Xem trước nội dung</summary>
+        <ArticleBody content={value || ''} />
+      </details>
+    </div>
+  );
+}
 export const kinds = {
   in: 'Nhập kho',
   out: 'Xuất kho',
@@ -45,6 +103,7 @@ function schema(page, row, refs) {
       ['isbn', 'ISBN'],
       ['author', 'Tác giả (phân cách bằng dấu chấm phẩy)', 'authors', true],
       ['categoryId', 'Danh mục', categories, true],
+      ...(row.categoryInferred ? [['confirmCategory', 'Xác nhận danh mục AI đề xuất', 'checkbox']] : []),
       ['publisherId', 'Nhà xuất bản', options(refs?.publishers)],
       ['releasedAt', 'Ngày phát hành', 'date'],
       ['year', 'Năm xuất bản', 'number'],
@@ -54,9 +113,9 @@ function schema(page, row, refs) {
       ['weight', 'Trọng lượng (g)', 'number'],
       ['binding', 'Loại bìa'],
       ['cost', 'Giá nhập', 'number'],
-      ['listPrice', 'Giá niêm yết', 'number', true],
-      ['price', 'Giá bán / khuyến mãi', 'number', true],
-      ['stock', 'Tồn kho', 'number', true],
+      ['listPrice', 'Giá niêm yết', 'number'],
+      ['price', 'Giá bán / khuyến mãi', 'number'],
+      ['stock', 'Tồn kho', 'number'],
       ['coverUrl', 'Bìa chính', 'image'],
       ['gallery', 'Ảnh phụ', 'gallery'],
       ['summary', 'Mô tả ngắn', 'textarea'],
@@ -146,6 +205,51 @@ function readImage(file) {
     reader.readAsDataURL(file);
   });
 }
+function BookPreview({ row, full }) {
+  const similar = useLoad(full ? '/admin/books/' + row.id + '/similar' : null);
+  return (
+    <section className="book-preview">
+      {row.coverUrl && <img src={row.coverUrl} loading="lazy" alt={'Bìa ' + row.name} />}
+      <div>
+        <strong>{row.name}</strong>
+        <p>{row.author}</p>
+        {row.importInfo?.originalAuthor && row.importInfo.originalAuthor !== row.author && (
+          <p>Ghi công gốc · {row.importInfo.originalAuthor}</p>
+        )}
+        <p>Nhà cung cấp · {row.supplier?.name}</p>
+        {row.categoryInferred && (
+          <p className="review-flag">
+            AI đề xuất {row.category.name}. Hãy kiểm tra trước khi hiện sách.
+            {row.importInfo?.similarity != null && (
+              <>
+                {' '}
+                Độ tương đồng cosine{' '}
+                {row.importInfo.similarity.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}.
+              </>
+            )}
+          </p>
+        )}
+      </div>
+      {full && (
+        <div className="wide">
+          <p style={{ whiteSpace: 'pre-wrap' }}>{row.description}</p>
+          <strong>Sách tương tự theo nội dung</strong>
+          <Result state={similar}>
+            {(rows) => (
+              <ul>
+                {rows.map((b) => (
+                  <li key={b.id}>
+                    {b.name} · {b.score.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Result>
+        </div>
+      )}
+    </section>
+  );
+}
 export function Editor({ page, row, refs, title, close, saved, readOnly = false }) {
   const fields = schema(page, row, refs),
     task = useTask();
@@ -163,7 +267,7 @@ export function Editor({ page, row, refs, title, close, saved, readOnly = false 
     ...row,
     ...row.details,
     slug: row.slug || slugify(row.name || row.title || ''),
-    listPrice: row.listPrice ?? row.price,
+    listPrice: row.listPrice,
     start: localTime(row.start),
     end: localTime(row.end),
     releasedAt: row.releasedAt?.slice(0, 10),
@@ -232,7 +336,7 @@ export function Editor({ page, row, refs, title, close, saved, readOnly = false 
         <div>
           {urls.map((url, i) => (
             <div key={i}>
-              <img className="preview" src={url} alt={label} />
+              <img className="preview" loading="lazy" src={url} alt={label} />
               {!readOnly && (
                 <button
                   type="button"
@@ -296,7 +400,16 @@ export function Editor({ page, row, refs, title, close, saved, readOnly = false 
       }
       if (page === 'inventory') data.requestId = requestId;
       if (page === 'books') {
-        if (data.price > data.listPrice) throw Error('Giá bán vượt giá niêm yết.');
+        if (
+          data.visible &&
+          (data.price == null ||
+            (row.source === 'FAHASA' && !data.price) ||
+            data.stock == null ||
+            (row.categoryInferred && !data.confirmCategory && row.categoryId === data.categoryId))
+        )
+          throw Error('Hãy nhập giá bán, tồn kho và xác nhận hoặc đổi danh mục.');
+        data.updatedAt = row.updatedAt;
+        if (data.listPrice != null && data.price > data.listPrice) throw Error('Giá bán vượt giá niêm yết.');
         data.originalStock = row.stock;
         data.details = Object.fromEntries(
           ['year', 'language', 'pages', 'dimensions', 'weight', 'binding', 'summary', 'keywords'].map((k) => [
@@ -322,6 +435,7 @@ export function Editor({ page, row, refs, title, close, saved, readOnly = false 
   }
   const body = (
     <form className="stack" onSubmit={submit}>
+      {page === 'books' && row.source === 'FAHASA' && <BookPreview row={row} full={readOnly} />}
       <datalist id="author-options">
         {refs?.authors
           ?.filter((a) => a.visible)
@@ -336,17 +450,26 @@ export function Editor({ page, row, refs, title, close, saved, readOnly = false 
       )}
       {page === 'inventory' && (
         <p>
-          {row.name} · Tồn {row.stock} cuốn
+          {row.name} · {row.stock == null ? 'Chưa nhập tồn kho' : 'Tồn ' + row.stock + ' cuốn'}
         </p>
       )}
       {row.lockReason && <p>Lý do gần nhất · {row.lockReason}</p>}
       <div className="fields">
-        {fields.map((f) => (
-          <label key={f[0]} className={f[2] === 'textarea' ? 'wide' : ''}>
-            {f[1]}
-            {control(f)}
-          </label>
-        ))}
+        {fields.map((f) =>
+          f[0] === 'content' && page === 'posts' ? (
+            <ArticleEditor
+              key="content"
+              value={form.content}
+              disabled={readOnly || task.busy}
+              update={update}
+            />
+          ) : (
+            <label key={f[0]} className={f[2] === 'textarea' ? 'wide' : ''}>
+              {f[1]}
+              {control(f)}
+            </label>
+          ),
+        )}
       </div>
       {page === 'banners' && form.image && (
         <div>

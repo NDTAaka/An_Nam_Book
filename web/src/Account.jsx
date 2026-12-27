@@ -1,3 +1,4 @@
+import {Picks} from './Store.jsx';
 import React, { useState } from 'react';
 import { Field, Result, api, useAction, useLoad } from './ui.jsx';
 import { AddressForm, DeliveryText, draftAddress } from './AddressForm.jsx';
@@ -71,5 +72,5 @@ export default function Account({ tab, user, onProfile, signedOut }) {
       <a key={id} href={'/tai-khoan?muc='+id} aria-current={(tab || 'thong-tin') === id ? 'page' : undefined}>{id === 'yeu-thich' && <Heart/>}{label}</a>)}</nav>
     <div>{tab === 'yeu-thich' ? <Favorites key={user.id}/> : tab === 'don-mua' ? <Orders embedded/> : tab === 'dia-chi' ? <AddressBook user={user}/> :
       tab === 'mat-khau' ? <ChangePassword signedOut={signedOut}/> : <Profile user={user} onProfile={onProfile}/>}</div>
-  </div></>;
+  </div><Picks source="personalized" title="Gợi ý theo sở thích"/><Picks source="purchases" title="Từ những cuốn bạn đã mua"/></>;
 }

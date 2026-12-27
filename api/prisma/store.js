@@ -1,3 +1,4 @@
+export { Prisma } from '@prisma/client';
 import { PrismaClient } from '@prisma/client';
 import { createClient } from 'redis';
 export const db = new PrismaClient();

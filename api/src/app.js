@@ -1,14 +1,22 @@
+import {installCallbacks,installPayments} from './payments.js';
+import {installResearch} from './research.js';
+import {installExperiments} from './experiments.js';
+import {installSegments} from './segments.js';
+import {installShelves,shelf} from './suggestions.js';
 import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { db } from '../prisma/store.js';
 import { fail, string, number, publicUser } from './security.js';
-import { record, touch } from './events.js';
+import { record, touch, searchKeyword } from './events.js';
 import { changeCart, checkout, getCart, transition, withLines } from './commerce.js';
+import { behaviorReport } from './behavior.js';
+import { evaluate } from './evaluation.js';
 import { recommendations } from './recommend.js';
 import { dateRange, summarize } from './metrics.js';
 
 import { installAuth, sessionUser } from './auth.js';
-import { findBooks, discovery } from './search.js';
+import { cover } from './book-business.js';
+import { findBooks, discovery, catalogPage, publicFields } from './search.js';
 import { installAccount } from './addresses.js';
 
 import { installPublic,installContent } from './content.js';
@@ -19,10 +27,12 @@ import { lowStock, statistics } from './statistics.js';
 
 export const app = express();
 const api = express.Router();
+const privateKeys = new Set(['cost','source','sourceId','sourceUrl','sourceCoverUrl','viocrImageId','categoryInferred','supplierId','origin','importInfo','imageData','publication']);
 if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use('/api', api);
 api.use(express.json({ limit: '2mb' }));
+installCallbacks(api);
 api.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
   if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && (req.headers['sec-fetch-site'] === 'cross-site' || req.get('X-An-Nam-Request') !== '1')) return res.status(
@@ -31,7 +41,7 @@ api.use((req, res, next) => {
   const send=res.json.bind(res);
   res.json=body=>{
     if(req.method!=='GET' && res.statusCode<400) void invalidate(/^\/api\/(admin|orders)(\/|$)/i.test(req.originalUrl));
-    if(!req.originalUrl.startsWith('/api/admin/'))body=JSON.parse(JSON.stringify(body,(k,v)=>k==='cost'?undefined:v));
+    if(!req.originalUrl.startsWith('/api/admin/'))body=JSON.parse(JSON.stringify(body,(k,v)=>privateKeys.has(k)?undefined:v));
     return send(body);
   };
   next();
@@ -43,6 +53,7 @@ api.get('/ready', async (_req, res) => {
 });
 const options = { httpOnly: true, sameSite: 'lax', path: '/', secure: process.env.COOKIE_SECURE === 'true' };
 api.use(async (req, res, next) => {
+  if (req.method === 'GET' && (req.path === '/shop' || req.path.startsWith('/media/'))) return next();
   const cookies = Object.fromEntries((req.headers.cookie || '').split(';').map(part => part.trim().split('=')));
   req.visitor = cookies.visitor;
   if (!/^[0-9a-f-]{36}$/.test(req.visitor || '')) {
@@ -51,7 +62,8 @@ api.use(async (req, res, next) => {
   }
   req.token = cookies.session;
   if (req.token) req.user = await sessionUser(req.token);
-  if (req.method === 'GET' && !req.path.startsWith('/admin/') && !req.path.startsWith('/media/')) await db.$transaction(tx => touch(tx, req.visitor));
+  req.noTrack = cookies.analytics==='off' || req.get('Sec-GPC')==='1' || Boolean(req.user && (req.user.role!=='customer'||!req.user.analytics));
+  if (!req.noTrack && req.method === 'GET' && !req.path.startsWith('/admin/') && !req.path.startsWith('/media/') && !req.path.endsWith('/cover')) await db.$transaction(tx => touch(tx, req.visitor));
   next();
 });
 
@@ -60,29 +72,37 @@ function customer(req, _res, next) { if (!req.user) fail(401, 'Vui lòng đăng 
 
 
 api.get('/session', async (req, res) => {
-  res.json({ user: req.user ? publicUser(req.user) : null });
+  res.json({ user: req.user ? publicUser(req.user) : null, analytics: !req.noTrack });
+});
+api.put('/privacy',async(req,res)=>{
+  const enabled=req.body.enabled;
+  if(typeof enabled!=='boolean')fail(400,'Lựa chọn không hợp lệ.');
+  if(req.user?.role==='customer')await db.user.update({where:{id:req.user.id},data:{analytics:enabled,revision:{increment:1}}});
+  res.cookie('analytics',enabled?'on':'off',{...options,maxAge:31536000000}).json({enabled});
 });
 installAuth(api);
 installAccount(api, customer);
 installPublic(api,customer);
-api.get('/categories', async (_req, res) => res.json(await db.category.findMany({where:{visible:true},orderBy:[{position:'asc'},{name:'asc'}]})));
+api.get('/categories', async (_req, res) => res.json(await db.category.findMany({where:{visible:true,products:{some:{visible:true}}},orderBy:[{position:'asc'},{name:'asc'}]})));
+api.get('/books/:id/cover', cover);
 api.get('/products', async (req, res) => {
-  const q = String(req.query.q || '').trim().slice(0, 180),
-    categoryId = String(req.query.category || '');
-  if (q) return res.json(await findBooks(q, categoryId));
-  res.json(await db.product.findMany({ where: { visible: true, ...(categoryId ? { categoryId } : {}) },
-    include: { category: true }, orderBy: { id: 'asc' } }));
+  const result=await catalogPage(req.query);
+  res.json(req.query.paged==='1'?result:result.rows);
 });
 api.get('/search', async (req, res) => {
   const term = String(req.query.q || '').trim().slice(0, 180);
   res.json(term ? { categories: [], books: await findBooks(term, '', 6) } : await discovery());
 });
 api.get('/products/:id', async (req, res) => {
-  const product = await db.product.findFirst({ where: { id: req.params.id, visible: true }, include: { category: true,publisher:true } });
+  const product = await db.product.findFirst({ where: { id: req.params.id, visible: true }, select:{...publicFields,publisher:{select:{name:true}},supplier:{select:{name:true}}} });
   if (!product) fail(404, 'Không tìm thấy sách.');
   res.json(product);
 });
-api.get('/recommendations', async (req, res) => res.json(await recommendations(req.user)));
+installShelves(api);
+api.get('/recommendations', async (req, res) => {
+  const result=await recommendations(req.noTrack?null:req.user);
+  res.json({...result,items:result.items.map(({score:_score,...book})=>book)});
+});
 api.get('/bestsellers', async (req, res) => {
   const period = req.query.period || 'all';
   if (!['all','month'].includes(period)) fail(400, 'Kỳ xếp hạng không hợp lệ.');
@@ -99,28 +119,46 @@ api.get('/bestsellers', async (req, res) => {
   const books = new Map(products.map(book => [book.id, book]));
   res.json(sales.filter(row => books.has(row.productId)).map(row => ({ ...books.get(row.productId), sold: row._sum.quantity })));
 });
-api.post('/events', async (req, res) => {
-  const { type } = req.body;
-  if(['visit','checkout','search'].includes(type)){
-    const data={id:string(req.body.eventId,'mã sự kiện'),type};
-    if(type==='search'){
-      const term=string(req.body.keyword,'từ khóa').toLowerCase().replace(/\s+/g,' ');
-      if(!/^[\p{L}\p{M}\d .'-]{1,80}$/u.test(term)||/(?:\d[ .-]*){7}/.test(term))return res.json({created:false});
-      data.keyword=term;data.results=(await findBooks(term,'',1)).length;
+async function ingest(req,body){
+  if(req.noTrack)return false;
+  const type=body.type;
+  const data={id:string(body.eventId,'mã sự kiện',100),type,source:'web'};
+  if(['mobile','desktop','tablet'].includes(body.device))data.device=body.device;
+  if(['home','catalog','detail','cart','checkout','account','other'].includes(body.pageType))data.pageType=body.pageType;
+  if(type==='search'){
+    data.keyword=searchKeyword(body.keyword);
+    if(!data.keyword)return false;
+    data.results=(await findBooks(data.keyword,'',1)).length;
+  }else if(['view_category','filter_product'].includes(type)){
+    if(body.categoryId){
+      const category=await db.category.findFirst({where:{id:string(body.categoryId,'danh mục'),visible:true}});
+      if(!category) return false;
+      data.categoryId=category.id;
+    } else if(type==='view_category') return false;
+    if(type==='filter_product')data.metadata={price:Boolean(body.price),sort:['asc','desc','new'].includes(body.sort)?body.sort:null};
+  }else if(['view_product','impression','click','search_click'].includes(type)){
+    data.productId=string(body.productId,'mã sách');
+    const product=await db.product.findFirst({where:{id:data.productId,visible:true},select:{categoryId:true}});
+    if(!product)fail(404,'Không tìm thấy sách.');
+    data.categoryId=product.categoryId;
+    if(type==='impression'){
+      data.position=number(body.position,1,20,'vị trí');
+      data.version=string(body.version,'phiên bản');
+      if(body.recommendationId)data.recommendationId=string(body.recommendationId,'gợi ý');
     }
-    return res.json({created:await db.$transaction(tx=>record(tx,req,data))});
+    if(type==='click')data.impressionId=string(body.impressionId,'lượt hiển thị');
+  }else if(!['visit','checkout'].includes(type))fail(400,'Loại sự kiện không hợp lệ.');
+  return db.$transaction(tx=>record(tx,req,data));
+}
+api.post('/events',async(req,res)=>res.json({created:await ingest(req,req.body)}));
+api.post('/events/batch',async(req,res)=>{
+  const items=req.body.events;
+  if(!Array.isArray(items)||items.length>20)fail(400,'Tối đa 20 sự kiện.');
+  const rejected=[];
+  for(const item of items){
+    try{await ingest(req,item||{})}catch(e){if(!e.status||e.status>=500)throw e; rejected.push(item?.eventId)}
   }
-  if (!['view_product', 'impression', 'click', 'search_click'].includes(type)) fail(400, 'Loại sự kiện không hợp lệ.');
-  const data = { type, id: string(req.body.eventId, 'mã sự kiện'), productId: string(req.body.productId, 'mã sách') };
-  if (type === 'impression') Object.assign(data, { position: number(req.body.position, 1, 5, 'vị trí'), version: string(req
-      .body.version, 'phiên bản') });
-  if (type === 'click') data.impressionId = string(req.body.impressionId, 'mã lượt hiển thị');
-  const created = await db.$transaction(async tx => {
-    if (!await tx.product.findFirst({ where: { id: data.productId, visible: true } })) fail(404,
-      'Không tìm thấy sách.');
-    return record(tx, req, data);
-  });
-  res.json({ created });
+  res.json({rejected});
 });
 api.get('/favorites', customer, async (req, res) => {
   res.json(await db.product.findMany({
@@ -142,7 +180,11 @@ api.put('/favorites/:id', customer, async (req, res) => {
   res.json({ favorite: true });
 });
 api.delete('/favorites/:id', customer, async (req, res) => {
-  await db.favorite.deleteMany({ where: { userId: req.user.id, productId: req.params.id } });
+  await db.$transaction(async tx=>{
+    const productId=req.params.id;
+    if((await tx.favorite.deleteMany({where:{userId:req.user.id,productId}})).count)
+      await record(tx,req,{id:randomUUID(),type:'remove_favorite',productId});
+  });
   res.json({ favorite: false });
 });
 api.get('/cart', customer, async (req, res) => res.json(await getCart(req.user.id,db,req.query.coupon)));
@@ -158,16 +200,39 @@ api.get('/orders/request/:requestId', customer, async (req, res) => {
   const order = await db.order.findUnique({ where: { userId_requestId: { userId: req.user.id, requestId: req.params.requestId } } });
   res.json({ order });
 });
-api.get('/orders', customer, async (req, res) => res.json(await db.order.findMany({ where: { userId: req.user.id },
-  include: { items: { ...withLines.items, include: { product: { select: { author: true, categoryId: true } } } } },
-  orderBy: { createdAt: 'desc' } })));
+const customerLines = {
+  ...withLines.items,
+  include:{product:{select:{visible:true,author:true,categoryId:true,coverUrl:true}}}
+};
+function receipt(order) {
+  for(const item of order.items){
+    const product=item.product;
+    if(!product?.visible){
+      item.product=null;
+      item.coverUrl=null;
+    } else if(item.coverUrl?.startsWith('/api/books/') && item.coverUrl!==product.coverUrl){
+      item.coverUrl=product.coverUrl;
+    }
+  }
+  return order;
+}
+api.get('/orders', customer, async (req, res) => res.json((await db.order.findMany({ where: { userId: req.user.id },
+  include: {items:customerLines},
+  orderBy: { createdAt: 'desc' } })).map(receipt)));
 api.get('/orders/:id', customer, async (req, res) => {
-  const order = await db.order.findFirst({ where: { id: req.params.id, userId: req.user.id }, include: withLines });
+  const order = await db.order.findFirst({ where: { id: req.params.id, userId: req.user.id }, include: {
+    items:customerLines, history: { orderBy: { at: 'asc' }, select: { status: true, payment: true, at: true } }
+  } });
   if (!order) fail(404, 'Không tìm thấy đơn.');
-  res.json(order);
+  res.json(receipt(order));
 });
 api.post('/orders/:id/cancel', customer, async (req, res) => res.json(await transition(req, 'cancelled')));
 api.use('/admin',customer,guard);
+installPayments(api,customer);
+installResearch(api);
+installSegments(api);
+installExperiments(api);
+api.get('/admin/behavior',behaviorReport);
 api.get(['/admin/dashboard','/admin/reports','/admin/analytics'],statistics);
 api.get('/admin/alerts',async(req,res)=>{
   const [low,pending,config]=await Promise.all([lowStock(),db.order.count({where:{status:'pending'}}),settings()]);
@@ -181,18 +246,19 @@ api.get('/admin/overview', async (_req, res) => {
 });
 installCatalog(api);
 installContent(api);
+api.get('/admin/recommendations/evaluate', evaluate);
 api.get('/admin/recommendations',async(req,res)=>{
   const user=req.query.userId?await db.user.findFirstOrThrow({where:{id:string(req.query.userId,'khách hàng'),role:'customer'}}):null;
   const [service,products,events,preview,history]=await Promise.all([
     fetch(new URL('/health',process.env.AI_URL||'http://127.0.0.1:8000'),{signal:AbortSignal.timeout(2000)}).then(r=>r.ok?r.json():null).catch(()=>null),
     db.product.count(),db.event.count({where:{type:{in:['view_product','add_to_cart','purchase']}}}),
-    recommendations(user),
+    shelf({user,visitor:req.visitor,params:{},query:{},noTrack:user?.analytics===false},'personalized',true),
     db.audit.findMany({where:{action:'Huấn luyện TF-IDF'},orderBy:{at:'desc'},take:20})
   ]);
   res.json({service,products,events,preview,history});
 });
 api.post('/admin/recommendations/refit',async(req,res)=>{
-  const products=await db.product.findMany({include:{category:true},orderBy:{id:'asc'}});
+  const products=await db.product.findMany({where:{deletedAt:null,source:{not:'DEMO'}},include:{category:true},orderBy:{id:'asc'}});
   if(!products.length)fail(409,'Chưa đủ dữ liệu sách.');
   const documents=products.map(p=>({id:p.id,category:p.category.name,description:p.description,author:p.author}));
   const response=await fetch(new URL('/internal/refit',process.env.AI_URL||'http://127.0.0.1:8000'),{

@@ -1,3 +1,4 @@
+import { track } from './tracking.js';
 import { articleUrl, Shop, useStories } from './Reading.jsx';
 import { newReleases } from './Shelves.jsx';
 import { DrumFace } from './DongSon.jsx';
@@ -5,33 +6,27 @@ import { FavoriteButton, Heart } from './Favorites.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { api, Book, categoryArt, Cover, go, money, QuickView, Result, useAction, useLoad } from './ui.jsx';
 
-function Recommendation({ book, position, version, ranked }) {
-  const ref = useRef(null),
-    id = useRef(crypto.randomUUID()),
-    pending = useRef(null);
-  function impression() {
-    if (!pending.current) pending.current = api('/events', 'POST', { eventId: id.current, type: 'impression', productId: book.id,
-      position, version }).catch(e => { pending.current = null; throw e; });
-    return pending.current;
+function Recommendation({book,position,version,ranked,recommendationId}){
+  const ref=useRef(null), id=useRef(null);
+  function observe(){
+    if(id.current||document.hidden||!ref.current)return;
+    const box=ref.current.getBoundingClientRect();
+    const area=Math.max(0,Math.min(innerHeight,box.bottom)-Math.max(0,box.top))*Math.max(0,Math.min(innerWidth,box.right)-Math.max(0,box.left));
+    if(!area||area<box.width*box.height*0.25)return;
+    id.current=crypto.randomUUID();
+    track('impression',{eventId:id.current,productId:book.id,recommendationId,version,position});
   }
-  useEffect(() => {
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(e => e.isIntersecting)) { impression().then(() => observer.disconnect()).catch(() => {}); }
-    }, { threshold: 0.25 });
+  useEffect(()=>{
+    const observer=new IntersectionObserver(observe,{threshold:[0,0.25,0.5]});
     observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
-
-  function open() {
-    // Điều hướng bằng hash giữ tài liệu đang mở, nên ghi click có thể hoàn tất sau đó.
-    impression().then(() => api('/events', 'POST', {
-      eventId: crypto.randomUUID(),
-      type: 'click',
-      productId: book.id,
-      impressionId: id.current,
-    })).catch(() => {});
+    document.addEventListener('visibilitychange',observe);
+    return ()=>{observer.disconnect();document.removeEventListener('visibilitychange',observe)};
+  },[]);
+  function open(){
+    observe();
+    if(id.current)track('click',{productId:book.id,impressionId:id.current});
   }
-  return <div ref={ref}><Book book={book} onClick={open} rank={ranked && position}/></div>;
+  return <div ref={ref}><Book book={book} onClick={open} rank={ranked && position}/></div>
 }
 
 function SectionHeading({ eyebrow, title, children }) {
@@ -40,19 +35,28 @@ function SectionHeading({ eyebrow, title, children }) {
 
 function RecommendationShelf({ rec, limit }) {
   return <Result state={rec}>{r=>r.items.length ? <div className="shelf">
-    {r.items.slice(0,limit).map((book,i)=><Recommendation key={r.version+'-'+book.id} book={book} version={r.version} ranked position={i+1}/>)}
+    {r.items.slice(0,limit).map((book,i)=><Recommendation key={(r.recommendationId||r.version)+'-'+book.id} recommendationId={r.recommendationId} book={book} version={r.version} ranked position={i+1}/>)}
   </div> : <p>Chưa có sách phù hợp.</p>}</Result>;
 }
 export function Recommendations({ revision }) {
-  const rec = useLoad('/recommendations', revision);
+  const rec = useLoad('/recommendations/personalized', revision);
   return <><h1>Dành riêng cho bạn</h1><RecommendationShelf rec={rec}/></>;
+}
+export function Picks({source,title,revision}){
+ const [days,set]=useState(7);
+ const state=useLoad('/recommendations/'+source+(source==='trending'?'?days='+days:''),revision);
+ if(!state.data?.items?.length&&source!=='trending')return null;
+ return <section className="band wrap"><SectionHeading title={title}>
+ {source==='trending'&&<select aria-label="Thời gian thịnh hành" value={days} onChange={e=>set(e.target.value)}>
+ <option value="1">24 giờ</option><option value="7">7 ngày</option><option value="30">30 ngày</option></select>}</SectionHeading>
+ <RecommendationShelf rec={state} limit={4}/></section>;
 }
 export function Catalog() {
   const stories=useStories().slice(0,3);
   const {banners}=React.useContext(Shop);
-  const books = useLoad('/products');
+  const books = useLoad('/products?featured=1&size=4'), topics=useLoad('/categories'),latest=useLoad('/products?recent=1&size=4');
   const sales = useLoad('/bestsellers?period=month');
-  const releases = books.data ? { ...books, data: newReleases(books.data) } : books;
+  const releases = latest.data ? { ...latest, data: newReleases(latest.data) } : latest;
   return <>
     <section className="hero wrap">
       <div className="hero-story"><p className="eyebrow">Không gian dành cho người yêu sách</p>
@@ -71,8 +75,8 @@ export function Catalog() {
       {books.data.filter(b=>b.featured).slice(0,4).map(b=><Book key={b.id} book={b}/>)}</div></section>}
     <section className="categories band"><div className="wrap">
       <SectionHeading title="Khám phá thế giới sách"><small>Mỗi sở thích, một kệ sách riêng</small></SectionHeading>
-      <Result state={books} empty="Chưa có sách trong danh mục.">{rows => {
-        const categories = new Map(rows.filter(b=>b.category.visible).sort((a,b)=>a.category.position-b.category.position).map(book => [book.categoryId, book.category]));
+      <Result state={topics} empty="Chưa có sách trong danh mục.">{rows => {
+        const categories = new Map(rows.map(c=>[c.id,c]));
         return <div className="topics">{Array.from(categories, ([id,category],i) =>
           <a key={id} href={'/danh-muc-sach?'+new URLSearchParams({category:id})}>
             <img src={category.image||categoryArt(id)} alt="" width="200" height="120"/>
@@ -84,6 +88,8 @@ export function Catalog() {
       <SectionHeading eyebrow="Trên kệ sách An Nam" title="Những trang sách mới"><a href="/sach-moi" aria-label="Xem tất cả sách mới">Xem tất cả　↗</a></SectionHeading>
       <Result state={releases} empty="Chưa có sách có ngày phát hành.">{rows=><div className="shelf">{rows.slice(0,4).map(book=><Book key={book.id} book={book}/>)}</div>}</Result>
     </div></section>
+    <Picks source="personalized" title="Dành riêng cho bạn"/>
+    <Picks source="trending" title="Sách đang thịnh hành"/>
     <section className="editorial band"><div className="wrap editorial-inner">
       <div className="editorial-print" aria-hidden="true"><span>Đọc chậm</span></div>
       <div><p className="eyebrow">Chúng tôi chọn cho bạn</p><h2>Chậm lại một chút,<br/>đọc thêm một trang.</h2>
@@ -101,6 +107,8 @@ export function Catalog() {
         <p className="eyebrow">{story.tag}</p><h3><a href={articleUrl(story)}>{story.title}</a></h3><p>{story.summary}</p>
       </article>)}</div>
     </div></section>
+    <Picks source="discover" title="Có thể bạn sẽ thích"/>
+    <Picks source="recently-viewed" title="Tiếp tục khám phá"/>
     <section className="newsletter band"><div className="wrap">
       <div><h2>Một lá thư nhỏ, một thế giới mới</h2><p>Nhận gợi ý sách hay, chuyện đọc thú vị và ưu đãi dành riêng cho bạn.</p></div>
       <form onSubmit={e=>{e.preventDefault();const email=new FormData(e.currentTarget).get('email');
@@ -122,17 +130,6 @@ const introduction = [
   'Từ cửa hàng pha lê đến sa mạc mênh mông, mỗi chặng đường đều dạy Santiago cách nhận ra những dấu hiệu của cuộc sống và lắng nghe tiếng nói của trái tim. Cuộc kiếm tìm dần trở thành hành trình khám phá bản thân, lòng can đảm và điều mình thực sự khao khát.',
   'Bằng lối kể giản dị, giàu chất thơ, Paulo Coelho gửi đến người đọc một câu chuyện về niềm tin và ước mơ — một cuốn sách để đọc chậm, suy ngẫm và trở lại ở những thời điểm khác nhau trong đời.'
 ];
-function Reviews() {
-  return <section className="reviews band"><div className="wrap"><SectionHeading title="Đánh giá từ bạn đọc"><small>124 đánh giá · Nội dung minh họa</small></SectionHeading>
-    <div className="review-summary"><div><h2>4.8 <small>/ 5</small></h2><span className="stars">★★★★★</span><p>Từ 124 lượt đánh giá</p></div>
-      <div>{[103,20,1,0,0].map((count,i)=><div className="rating-bar" key={i}>{5-i} ★ <meter min="0" max="124" value={count}/>{count}</div>)}</div>
-      <blockquote>Một cuốn sách,<br/>nhiều điều để mang theo.</blockquote></div>
-    <div className="review-grid">{[
-      ['Nguyễn Minh Anh','12.11.2026','Một hành trình rất đáng đọc','Mỗi lần đọc lại, mình lại tìm thấy một điều mới. Câu chuyện nhẹ nhàng nhưng khiến mình suy nghĩ nhiều hơn về ước mơ và lựa chọn của bản thân.'],
-      ['Trần Hoài An','08.11.2026','Dành cho những lúc cần một chút can đảm','Mình thích cách tác giả kể một câu chuyện giản dị mà nhiều ý nghĩa. Một cuốn sách phù hợp để đọc chậm và dành thời gian ngẫm lại.']
-    ].map(([name,date,title,body])=><article key={name}><div>{name}<small>{date}</small></div><span className="stars">★★★★★</span><h3>{title}</h3><p>{body}</p></article>)}</div></div>
-  </section>;
-}
 function Related({ id }) {
   const list=useLoad('/products'), [quick,setQuick]=useState(null);
   return <section className="related band white"><div className="wrap">
@@ -158,10 +155,10 @@ function ReaderReviews({id,user}){
 function ProductInfo({ p, user, onChange, lookup }) {
   const action = useAction(), [quantity,setQuantity]=useState(1), [zoom,setZoom]=useState(false);
   const [photo,setPhoto]=useState(null);
-  const featuredBook=p.name.toLocaleLowerCase('vi')==='nhà giả kim' && p.author.toLocaleLowerCase('vi')==='paulo coelho';
+  const featuredBook=!p.id && p.name.toLocaleLowerCase('vi')==='nhà giả kim' && p.author.toLocaleLowerCase('vi')==='paulo coelho';
   const event=useRef(crypto.randomUUID()), addId=useRef(null);
   useEffect(()=>{
-    if (p.id) api('/events','POST',{eventId:event.current,type:'view_product',productId:p.id}).catch(()=>{});
+    if(p.id)track('view_product',{eventId:event.current,productId:p.id});
   },[p.id]);
   function updateQty(value) { setQuantity(value); addId.current=null; }
   async function add(buyNow) {
@@ -179,10 +176,10 @@ function ProductInfo({ p, user, onChange, lookup }) {
     <section className="product wrap">
       <div className="gallery"><div className={'gallery-stage'+(zoom?' zoom':'')}><Cover book={photo?{...p,coverUrl:photo}:p}/></div>
         <div className="thumbnails">{['Bìa sách','Cận cảnh'].map((label,i)=><button key={label} aria-pressed={zoom===Boolean(i)} onClick={()=>{setPhoto(null);setZoom(Boolean(i))}}>
-          <span><Cover book={p}/></span>{label}</button>)}{p.gallery?.map((url,i)=><button key={i} onClick={()=>setPhoto(url)}><img height="48" src={url} alt={'Ảnh '+(i+1)}/></button>)}</div></div>
+          <span><Cover book={p}/></span>{label}</button>)}{p.gallery?.map((url,i)=><button key={i} onClick={()=>setPhoto(url)}><img height="48" loading="lazy" src={url} alt={'Ảnh '+(i+1)}/></button>)}</div></div>
       <div className="purchase"><p className="eyebrow">{p.category?.name}</p><h1>{p.name}</h1>
         <p>{p.author}{featuredBook && <span className="meta">　 |　 Nhà xuất bản: Nhã Nam</span>}</p>
-        <div className="availability">{featuredBook && <span><b className="stars">★★★★★</b>　4.8/5　(124 đánh giá)</span>}
+        <div className="availability">
           {p.id && <span>{p.stock?'Còn '+p.stock+' cuốn':'Hết hàng'}</span>}</div>
         {p.id && <div className="price-line"><strong className="detail-price">{money(p.price)}</strong>
           {p.listPrice>p.price && <><del>{money(p.listPrice)}</del><small>−{Math.round(100*(1-p.price/p.listPrice))}%</small></>}</div>}<p className="meta">{p.details?.summary||p.description}</p>
@@ -203,9 +200,9 @@ function ProductInfo({ p, user, onChange, lookup }) {
     <section className="description white band"><div className="wrap"><p className="eyebrow">Giữa những trang sách</p>
       <div className="description-grid"><div><h2>Giới thiệu sách</h2>
         {featuredBook ? <><h3>Đôi khi, kho báu quý giá nhất<br/>là điều ta tìm thấy trong chính mình.</h3>{introduction.map(t=><p key={t}>{t}</p>)}</> : <p>{p.description}</p>}</div>
-        <aside><h3>Thông tin sách</h3><dl>{[['Tác giả',p.author],...(featuredBook?featuredSpecs:[['Thể loại',p.category?.name],['Mã sách',p.id],['ISBN',p.isbn],['Nhà xuất bản',p.publisher?.name],['Năm xuất bản',p.details?.year],['Số trang',p.details?.pages],['Trọng lượng (g)',p.details?.weight],['Kích thước',p.details?.dimensions],['Ngôn ngữ',p.details?.language],['Loại bìa',p.details?.binding]])].filter(([,value])=>value).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></aside></div>
+        <aside><h3>Thông tin sách</h3><dl>{[['Tác giả',p.author],...(featuredBook?featuredSpecs:[['Thể loại',p.category?.name],['Mã sách',p.id],['ISBN',p.isbn],['Nhà xuất bản',p.publisher?.name],['Nhà cung cấp',p.supplier?.name],['Năm xuất bản',p.details?.year],['Số trang',p.details?.pages],['Trọng lượng (g)',p.details?.weight],['Kích thước',p.details?.dimensions],['Ngôn ngữ',p.details?.language],['Loại bìa',p.details?.binding]])].filter(([,value])=>value).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></aside></div>
     </div></section>
-    {p.id?<ReaderReviews id={p.id} user={user}/>:featuredBook&&<Reviews/>}<Related id={p.id}/>
+    {p.id?<ReaderReviews id={p.id} user={user}/>:null}{p.id?<><Picks source={'similar/'+p.id} title="Sách tương tự"/><Picks source={'author/'+p.id} title="Cùng tác giả"/><Picks source={'frequently-bought-together?bookId='+p.id} title="Người mua cuốn này cũng mua"/></>:<Related/>}
   </>;
 }
 export function FeaturedDetail(props) {

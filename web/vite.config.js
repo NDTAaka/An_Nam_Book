@@ -7,6 +7,7 @@ export default defineConfig(({ mode }) => {
   const { API_PORT = '3001' } = loadEnv(mode, root, 'API_');
   return {
     server: {
+      fs: { deny: ['.env','.env.*','*.{crt,pem}','**/.git/**','**/[Dd]ata/**','**/backups/**','**/books.{json,csv}'] },
       host: '127.0.0.1',
       port: 5173,
       strictPort: true,

@@ -1,0 +1,43 @@
+.business-tools {
+  padding: 14px 0 18px;
+}
+.business-tools small {
+  color: #506a61;
+}
+.price-preview {
+  max-height: 45vh;
+  overflow: auto;
+}
+.review-flag {
+  display: block;
+  color: #905608;
+  background: #fff6df;
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin-top: 6px;
+}
+.book-preview {
+  display: grid;
+  grid-template-columns: minmax(85px, 32%) 1fr;
+  align-items: center;
+  gap: 18px;
+}
+.book-preview .wide {
+  grid-column: 1/-1;
+}
+.book-preview img {
+  width: 100%;
+  object-fit: contain;
+  max-height: 320px;
+}
+.book-preview p {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.book-preview li {
+  margin: 8px 0;
+}
+body .ans img.thumb {
+  object-fit: contain;
+  background-color: #fcfbf7;
+}

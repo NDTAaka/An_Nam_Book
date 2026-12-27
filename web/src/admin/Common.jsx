@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { date, money, statuses, Result } from '../ui.jsx';
 import { X } from 'lucide-react';
-export const payment = { paid: 'Đã thanh toán', unpaid: 'Chưa thanh toán', refunded: 'Đã hoàn tiền' };
+import { payment } from '../ui.jsx';
+export { payment };
 export const roles = {
   super_admin: 'Quản trị toàn hệ thống',
   admin: 'Quản trị kinh doanh',
@@ -58,7 +59,7 @@ export function Table({ heads, rows, render }) {
     </div>
   );
 }
-export function Pager({ total, page, set }) {
+export function Pager({ total, page, set, size=15 }) {
   return (
     <div className="tools pager">
       <small>{total} kết quả</small>
@@ -66,9 +67,9 @@ export function Pager({ total, page, set }) {
         Trước
       </button>
       <span>
-        {page} / {Math.max(1, Math.ceil(total / 15))}
+        {page} / {Math.max(1, Math.ceil(total / size))}
       </span>
-      <button disabled={page * 15 >= total} onClick={() => set(page + 1)}>
+      <button disabled={page * size >= total} onClick={() => set(page + 1)}>
         Sau
       </button>
     </div>
@@ -106,6 +107,7 @@ export function Range({ range, set, group = false }) {
         <option value="1">Hôm nay</option>
         <option value="7">7 ngày qua</option>
         <option value="30">30 ngày qua</option>
+        <option value="90">90 ngày qua</option>
         <option value="month">Tháng này</option>
         <option value="year">Năm nay</option>
         <option value="">Tùy chọn</option>

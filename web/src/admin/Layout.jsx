@@ -27,17 +27,25 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { go, useLoad } from '../ui.jsx';
-import { Dashboard } from './Dashboard.jsx';
+import {CreditCard,ChartScatter,FlaskConical} from 'lucide-react';
+import Payments from './Payments.jsx';
+import Behavior from './Behavior.jsx';
 import { OrderDetail } from './Order.jsx';
 import { Lists } from './Lists.jsx';
 import { Insights, SettingsPage } from './Insights.jsx';
 import './admin.css';
+
+const Lab = React.lazy(()=>import('./Lab.jsx'));
+const Dashboard = React.lazy(() =>
+  import('./Dashboard.jsx').then((module) => ({ default: module.Dashboard })),
+);
 
 const groups = [
   [
     'Điều hành',
     ['dashboard', 'Tổng quan', LayoutDashboard],
     ['orders', 'Đơn hàng', ShoppingBag],
+    ['payments','Giao dịch',CreditCard],
     ['inventory', 'Quản lý kho', Boxes],
     ['customers', 'Khách hàng', Users],
   ],
@@ -59,6 +67,8 @@ const groups = [
     'Dữ liệu',
     ['reports', 'Thống kê doanh thu', ChartColumn],
     ['analytics', 'Phân tích hành vi', Activity],
+    ['customer-segments','Phân nhóm khách hàng',ChartScatter],
+    ['ai-evaluation','Đánh giá AI và A/B',FlaskConical],
     ['recommendations', 'Hệ thống gợi ý AI', BrainCircuit],
   ],
   ['Hệ thống', ['users', 'Tài khoản quản trị', ShieldCheck], ['settings', 'Cài đặt', Settings]],
@@ -184,9 +194,17 @@ export default function Layout({ user, path, logout }) {
         </header>
         <main key={path}>
           <h1>{item[1]}</h1>
-          {['dashboard', 'reports'].includes(page) ? (
-            <Dashboard page={page} />
-          ) : ['analytics', 'recommendations'].includes(page) ? (
+          {page==='payments'?<Payments/>:['dashboard', 'reports','customer-segments','ai-evaluation'].includes(page) ? (
+            <React.Suspense
+              fallback={
+                <div className="loading" role="status">
+                  Đang tải biểu đồ…
+                </div>
+              }
+            >
+              {['ai-evaluation','customer-segments'].includes(page)?<Lab page={page}/>:<Dashboard page={page} />}
+            </React.Suspense>
+          ) : page==='analytics' ? <Behavior/> : page==='recommendations' ? (
             <Insights page={page} />
           ) : page === 'settings' ? (
             <SettingsPage />

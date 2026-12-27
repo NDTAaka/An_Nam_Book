@@ -7,3 +7,8 @@ dist/
 __pycache__/
 .venv/
 *.dump
+# Private book dataset
+/data/
+/Data/
+/backups/
+Fahasa_1000_sach.zip

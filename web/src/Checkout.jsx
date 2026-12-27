@@ -1,3 +1,5 @@
+import { Methods,pay } from './Payment.jsx';
+import { track } from './tracking.js';
 import React, { useEffect, useState } from 'react';
 import { AddressForm, DeliveryText, draftAddress, formattedAddress } from './AddressForm.jsx';
 import { availability, EmptyCart, Totals, Coupon, useCart } from './Cart.jsx';
@@ -9,8 +11,8 @@ function differences(previous, next) {
     const old = line.product, match = next.items.find(i => i.productId === old.id);
     if (!match) { changes.push(old.name + ' đã được xóa khỏi giỏ.'); continue; }
     const p = match.product, fields = [];
-    if (old.price !== p.price) fields.push('giá ' + money(old.price) + ' → ' + money(p.price));
-    if (old.stock !== p.stock) fields.push('tồn kho ' + old.stock + ' → ' + p.stock);
+    if (old.visible && p.visible && old.price !== p.price) fields.push('giá ' + money(old.price) + ' → ' + money(p.price));
+    if (old.visible && p.visible && old.stock !== p.stock) fields.push('tồn kho ' + old.stock + ' → ' + p.stock);
     if (line.quantity !== match.quantity) fields.push('số lượng ' + line.quantity + ' → ' + match.quantity);
     if (old.visible !== p.visible) fields.push(p.visible ? 'đã bán trở lại' : 'đã ngừng bán');
     if (fields.length) changes.push(old.name + ' · ' + fields.join(', '));
@@ -25,6 +27,7 @@ function Confirmation({ order }) {
     <a className="button" href={'/don/'+order.id}>Xem đơn hàng</a></section>;
 }
 function CheckoutForm({ user, initialCart, addresses, directory, changed }) {
+  const [method,setMethod]=useState('COD');
   const draftKey = 'delivery-'+user.id, requestKey = 'checkout-'+user.id;
   const [stored] = useState(() => {
     try { return JSON.parse(sessionStorage.getItem(draftKey)) || {}; } catch { return {}; }
@@ -40,7 +43,7 @@ function CheckoutForm({ user, initialCart, addresses, directory, changed }) {
     if (order) sessionStorage.removeItem(draftKey);
     else sessionStorage.setItem(draftKey, JSON.stringify({ id, draft, save }));
   }, [id, draft, save, order, draftKey]);
-  useEffect(()=>{api('/events','POST',{type:'checkout',eventId:crypto.randomUUID()}).catch(()=>{})},[]);
+  useEffect(()=>{track('checkout')},[]);
   function choose(next, options = rows) {
     setId(next); setDraft(draftAddress(user, options.find(row => row.id === next))); setSave(false);
   }
@@ -48,9 +51,14 @@ function CheckoutForm({ user, initialCart, addresses, directory, changed }) {
     const requestId = sessionStorage.getItem(requestKey) || crypto.randomUUID();
     sessionStorage.setItem(requestKey, requestId);
     try {
-      const result = await api('/orders','POST',{ requestId, quote: cart.quote,coupon:cart.coupon, addressId: id || undefined,
+      const result = await api('/orders','POST',{ requestId,method, quote: cart.quote,coupon:cart.coupon, addressId: id || undefined,
         reviewedAddress: selected && JSON.stringify([selected.recipient, selected.phone, selected.address, selected.note]),
         delivery: editing ? draft : undefined, saveAddress: editing && save });
+      if(result.method!=='COD'){
+        sessionStorage.removeItem(requestKey);sessionStorage.removeItem(draftKey);sessionStorage.removeItem('coupon-'+user.id);
+        try{await pay(result.id)}catch{location.assign('/giao-dich/'+result.id)}
+        return;
+      }
       setOrder(result); sessionStorage.removeItem('coupon-'+user.id); sessionStorage.removeItem(requestKey); changed();
     } catch (e) {
       if (e.cart) { setChanges(differences(cart, e.cart)); setCart(e.cart); changed(); }
@@ -78,15 +86,15 @@ function CheckoutForm({ user, initialCart, addresses, directory, changed }) {
     </section>
     <aside className="order-summary checkout-summary"><h2>Đơn hàng của bạn</h2>
       <div className="checkout-lines" role="region" aria-label="Sách trong đơn" tabIndex={0}>
-        <ul className="list">{cart.items.map(i => <li key={i.productId}><strong>{i.product.name}</strong>
-          <div>{i.quantity} × {money(i.product.price)} · {money(i.quantity*i.product.price)}</div>
+        <ul className="list">{cart.items.map(i => <li key={i.productId}>{i.product.coverUrl&&<img className="receipt-cover" src={i.product.coverUrl} loading="lazy" alt=""/>}<strong>{i.product.name}</strong>
+          {i.product.visible&&<div>{i.quantity} × {money(i.product.price)} · {money(i.quantity*i.product.price)}</div>}
           {availability(i) && <p className="problem">{availability(i)}</p>}</li>)}</ul>
         {changes.length > 0 && <div className="problem" role="alert"><strong>Thay đổi cần xác nhận</strong>
           <ul>{changes.map(s => <li key={s}>{s}</li>)}</ul></div>}
       </div>
-      <Coupon user={user} cart={cart} update={setCart}/><Totals cart={cart}/><p>Thanh toán khi nhận hàng (COD)</p>
+      <Coupon user={user} cart={cart} update={setCart}/><Totals cart={cart}/><Methods value={method} set={setMethod}/>
       <button disabled={action.busy || cart.items.some(availability)}>{action.busy ? 'Đang đặt hàng…' :
-        changes.length ? 'Xác nhận đặt hàng với thay đổi trên' : 'Xác nhận đặt hàng'}</button>
+        changes.length ? 'Xác nhận đặt hàng với thay đổi trên' : method==='COD'?'Xác nhận đặt hàng':'Thanh toán '+money(cart.total)}</button>
       <p role="status">{action.message}</p></aside></form>;
 }
 export default function Checkout({ user, changed }) {
@@ -108,5 +116,5 @@ function RecoveredOrder({ requestId, storageKey, children }) {
       sessionStorage.removeItem('delivery-'+state.data.order.userId);
     }
   }, [state.data, storageKey]);
-  return <Result state={state}>{({ order }) => order ? <Confirmation order={order}/> : children}</Result>;
+  return <Result state={state}>{({ order }) => order ? order.method==='COD'? <Confirmation order={order}/>:<a href={'/giao-dich/'+order.id}>Kiểm tra thanh toán</a> : children}</Result>;
 }

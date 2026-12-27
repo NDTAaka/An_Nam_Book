@@ -1,5 +1,5 @@
 import React from 'react';
-import { api, Cover, date, money, Result, statuses, useAction, useLoad } from './ui.jsx';
+import { api, Cover, date, money, payment, Result, statuses, useAction, useLoad } from './ui.jsx';
 import { Totals } from './Cart.jsx';
 
 function PurchaseCard({ order }) {
@@ -8,7 +8,7 @@ function PurchaseCard({ order }) {
   const subtotal = items.length && items.every(i => i.price != null) ? items.reduce((sum,i) => sum+i.price*i.quantity,0) : null;
   return <article className="panel purchase-card">
     <header><div><h3><a href={'/don/'+encodeURIComponent(id)}>Đơn #{order.code||code}</a></h3>
-      <time dateTime={order.createdAt}>{date(order.createdAt)}</time></div><strong>{statuses[order.status]}</strong></header>
+      <time dateTime={order.createdAt}>{date(order.createdAt)}</time></div><strong>{statuses[order.status]} · {payment[order.payment]}</strong></header>
     <ul className="purchased-books">{items.map(item => <li key={item.productId}>
       <Cover book={{ ...item.product, name:item.title, coverUrl:item.coverUrl }}/>
       <div><strong>{item.title}</strong><p>{item.quantity} × {item.price == null ? 'Chưa có đơn giá' : money(item.price)}</p></div>
@@ -46,10 +46,15 @@ export function Order({ id, admin }) {
         <p>{o.code||o.id} · {date(o.createdAt)}</p>
         <strong>{statuses[o.status]}</strong>
         <p>{o.recipient} · {o.phone} · {o.address}</p>{o.note && <p>Ghi chú · {o.note}</p>}
-        <ul>{o.items.map(i=><li key={i.productId}>{i.title} · {i.quantity} × {money(i.price)}</li>)}</ul>
+        <ul>{o.items.map(i=><li key={i.productId} className="receipt-line">{i.coverUrl&&<img className="receipt-cover" src={i.coverUrl} loading="lazy" alt=""/>}{i.title} · {i.quantity} × {money(i.price)}{i.lineDiscount > 0 && ' · Giảm ' + money(i.lineDiscount)}</li>)}</ul>
         <p>{o.carrier} {o.tracking}</p><p>{o.coupon&&'Mã giảm giá · '+o.coupon}</p>
         <Totals cart={{...o,subtotal:o.items.reduce((s,i)=>s+i.quantity*i.price,0)}}/>
-        <h2>COD · {money(o.total)}</h2>
+        <h2>{o.method} · {money(o.total)}</h2>
+        <p>{payment[o.payment]}</p>{o.method!=='COD'&&<a href={'/giao-dich/'+o.id}>Kiểm tra thanh toán</a>}
+        {!!o.history?.length && <details>
+          <summary>Lịch sử đơn hàng</summary>
+          <ol>{o.history.map((h, index) => <li key={index}>{date(h.at)} · {statuses[h.status]} · {payment[h.payment]}</li>)}</ol>
+        </details>}
         <div className="row">
           {o.status==='pending'&&<button disabled={action.busy} onClick={()=>setStatus('cancelled')}>Hủy đơn</button>}
           {admin&&['pending','confirmed'].includes(o.status)&&<button disabled={action.busy} onClick={()=>setStatus(o.status==='pending'?'confirmed':'completed')}>

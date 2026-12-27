@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api, date, Field, money, Result, useAction, useLoad } from './ui.jsx';
-import { stories, articleUrl } from './Reading.jsx';
+import { useStories, articleUrl } from './Reading.jsx';
 import { Orders } from './Orders.jsx';
 
 const sections = [
@@ -27,6 +27,7 @@ function Customers() {
     <li key={row.id}>{row.name} · {row.email}<small>{row._count.orders} đơn hàng</small></li>)}</ul>}</Result></>;
 }
 export function Administration({ section }) {
+  const stories = useStories();
   switch(section) {
     case undefined: return <Overview/>;
     case 'sach': return <Books/>;
