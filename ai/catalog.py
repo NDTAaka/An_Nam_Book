@@ -63,7 +63,7 @@ def build_index(data: dict):
     if not books:
         raise HTTPException(422, "Empty catalog")
     vectorizer = TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True, max_features=100000)
-    descriptions = vectorizer.fit_transform([clean(b["name"] + " " + b["description"]) for b in books])
+    descriptions = vectorizer.fit_transform([clean(b["name"] + " " + b.get("category", "") + " " + b["description"]) for b in books])
     titles = vectorizer.transform([clean(b["name"] + " " + b["author"]) for b in books])
     vectors = normalize(descriptions + 1.4 * titles)
     with lock:

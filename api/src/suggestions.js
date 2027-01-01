@@ -8,15 +8,8 @@ import { ai, restore, snapshot } from './research.js';
 const day = 86400000;
 const ready = { visible: true, deletedAt: null, stock: { gt: 0 } };
 const fields = {
-  id: true,
-  name: true,
-  price: true,
-  listPrice: true,
-  author: true,
-  coverUrl: true,
-  categoryId: true,
-  category: true,
-  stock: true,
+  id:true, sourceId:true, slug:true, name:true, author:true, publisher:{select:{name:true}},
+  price:true, listPrice:true, coverUrl:true, categoryId:true, category:true, stock:true,
 };
 const building = new Map();
 const keyFor = (...args) => versionKey() + ':suggest:' + digest(JSON.stringify(args));
@@ -289,7 +282,7 @@ export async function shelf(req, source, admin = false) {
     const other = await db.product.findMany({
       where: { ...ready, id: { notIn: [...excluded, ...items.map((p) => p.id)] } },
       select: fields,
-      orderBy: { name: 'asc' },
+      orderBy: source === 'discover' ? { name:'desc' } : { name:'asc' },
       take: 5 - items.length,
     });
     for (const p of other) items.push({ ...p, reason: 'Khám phá thêm trong kho sách' });

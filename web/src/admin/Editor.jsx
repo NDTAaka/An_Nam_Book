@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import ArticleBody from '../ArticleBody.jsx';
-import { api, useLoad, Result } from '../ui.jsx';
+import { api, fallbackCover, useLoad, Result } from '../ui.jsx';
 import { roles, useTask, Modal } from './Common.jsx';
 function ArticleEditor({ value, disabled, update }) {
   const ref = React.useRef(null);
@@ -209,7 +209,7 @@ function BookPreview({ row, full }) {
   const similar = useLoad(full ? '/admin/books/' + row.id + '/similar' : null);
   return (
     <section className="book-preview">
-      {row.coverUrl && <img src={row.coverUrl} loading="lazy" alt={'Bìa ' + row.name} />}
+      {row.coverUrl && <img onError={fallbackCover} src={row.coverUrl} loading="lazy" alt={'Bìa ' + row.name} />}
       <div>
         <strong>{row.name}</strong>
         <p>{row.author}</p>
@@ -217,6 +217,7 @@ function BookPreview({ row, full }) {
           <p>Ghi công gốc · {row.importInfo.originalAuthor}</p>
         )}
         <p>Nhà cung cấp · {row.supplier?.name}</p>
+        {row.category?.name==='Sách khác' && <p className="review-flag">Cần kiểm tra danh mục. Gợi ý từ AI · {row.importInfo?.suggestedCategory}</p>}
         {row.categoryInferred && (
           <p className="review-flag">
             AI đề xuất {row.category.name}. Hãy kiểm tra trước khi hiện sách.

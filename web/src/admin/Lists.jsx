@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { api, useLoad, date, money, statuses, categoryArt } from '../ui.jsx';
+import { api, useLoad, date, money, statuses, categoryArt, fallbackCover } from '../ui.jsx';
 import {
   Pager,
   Modal,
@@ -187,8 +187,8 @@ function Movements({ id }) {
     </Panel>
   );
 }
-function thumb(url) {
-  return url && <img className="thumb" loading="lazy" decoding="async" src={url} alt="" />;
+function thumb(url, title = '') {
+  return url && <img className="thumb" loading="lazy" decoding="async" src={url} alt={title} onError={fallbackCover} />;
 }
 export function Lists({ page, query, user }) {
   const [params, setParams] = useState(() => {
@@ -329,7 +329,7 @@ export function Lists({ page, query, user }) {
               select(e.target.checked ? [...selection, r.id] : selection.filter((v) => v !== r.id))
             }
           />,
-          thumb(r.coverUrl || categoryArt(r.categoryId)),
+          thumb(r.coverUrl || categoryArt(r.categoryId), r.name),
           <>
             {r.id}
             <br />
@@ -337,7 +337,7 @@ export function Lists({ page, query, user }) {
           </>,
           <>
             {r.name}
-            {r.categoryInferred && <small className="review-flag">Chờ duyệt danh mục</small>}
+            {(r.categoryInferred || r.category?.name === 'Sách khác') && <small className="review-flag">Chờ duyệt danh mục</small>}
           </>,
           r.isbn,
           r.author,

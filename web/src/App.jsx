@@ -1,6 +1,6 @@
 import { configure, track } from './tracking.js';
 import React, { useEffect, useState } from 'react';
-import { api, go, Result, useAction, useLoad } from './ui.jsx';
+import { api, BookActions, go, Result, useAction, useLoad } from './ui.jsx';
 import { Catalog, Detail, FeaturedDetail, Recommendations } from './Store.jsx';
 import { About, Journal, Shop } from './Reading.jsx';
 import { Bestsellers, BookListing } from './Shelves.jsx';
@@ -39,6 +39,14 @@ export default function App() {
   const [revision, change] = useState(0), session = useLoad('/session'), action = useAction();
   const user = session.data?.user;
   const shop=useLoad('/shop');
+  const saved=useLoad(user?'/favorite-ids':null,user?.id);
+  const [marks,setMarks]=useState(new Set());
+  useEffect(()=>setMarks(new Set(saved.data)),[saved.data]);
+  const mark=(id,active)=>setMarks(prev=>{
+    const next=new Set(prev);
+    if(active)next.add(id);else next.delete(id);
+    return next;
+  });
   const trackedPage=React.useRef();
   React.useLayoutEffect(()=>{
     if(!session.data)return;
@@ -52,7 +60,7 @@ export default function App() {
     track('visit');
     const categoryId=params.get('category');
     if(categoryId)track('view_category',{categoryId});
-    if(['sort','min','max'].some(k=>params.get(k)))track('filter_product',{categoryId,sort:params.get('sort'),price:!!(params.get('min')||params.get('max'))});
+    if(['sort','min','max','discount','author','publisher'].some(k=>params.get(k)))track('filter_product',{categoryId,sort:params.get('sort'),price:!!(params.get('min')||params.get('max'))});
   },[path,session.data]);
   const changed = () => change(n => n + 1);
   useEffect(() => {
@@ -91,7 +99,7 @@ export default function App() {
     <Login key={page} mode={page === 'dang-ky' ? 'register' : page === 'quen-mat-khau' ? 'reset' : 'login'} completed={params.get('hoan-tat')} next={params.get('next') || (needLogin ? path : '/')} onUser={()=>{session.retry(); changed();}}/>;
   else if (page === 'gioi-thieu') content = <About/>;
   else if (page === 'tin-sach') content = <Result state={shop}>{()=><Journal slug={id}/>}</Result>;
-  else if (page === 'sach-noi-bat' && id === 'nha-gia-kim') content = <FeaturedDetail user={user} onChange={changed}/>;
+  else if (page === 'sach-noi-bat' && id) content = <FeaturedDetail slug={id} user={user} onChange={changed}/>;
   else if (page === 'sach-ban-chay') content = <Bestsellers params={params}/>;
   else if (page === 'danh-muc-sach' && params.get('goi-y')==='1') content = <Recommendations revision={revision}/>;
   else if (page === 'danh-muc-sach' || page === 'sach-moi') content = <BookListing recent={page==='sach-moi'} params={params}/>;
@@ -112,7 +120,8 @@ export default function App() {
     })}/>
     {user && user.role!=='customer' && <nav className="admin-nav wrap"><a href="/admin">Quản trị</a></nav>}
     <main className={!page || page==='sach-noi-bat' || (page==='sach'&&id) ? 'full-page' : 'page wrap'}>
-      {action.message && <p role="alert">{action.message}</p>}{content}
+      {action.message && <p role="alert">{action.message}</p>}
+      <BookActions.Provider value={{user,changed,marks,mark,saved}}>{content}</BookActions.Provider>
     </main><Footer/>
     {(!user||user.role==='customer')&&<label className="wrap check-line">
       <input type="checkbox" disabled={action.busy||!!navigator.globalPrivacyControl} checked={session.data?.analytics!==false&&!navigator.globalPrivacyControl}

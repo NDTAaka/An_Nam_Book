@@ -4,6 +4,8 @@
   "workspaces": ["api", "web"],
   "engines": { "node": ">=22.12.0" },
   "scripts": {
+    "books:check": "node scripts/books.mjs preview",
+    "books:rollback": "node scripts/books.mjs rollback",
     "books:validate": "node scripts/books.mjs validate",
     "books:preview": "node scripts/books.mjs preview",
     "books:import": "node scripts/books.mjs import",

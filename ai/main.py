@@ -81,7 +81,9 @@ models = OrderedDict()
 def build(data: dict):
     with training:
         model = Model(data["products"], data["events"], data["cutoff"], data.get("weights"))
-        if not model.products or not model.text.nnz or not model.cf.nnz:
+        # Live requests can use text and session signals before the first recorded interaction.
+        live = data["id"].startswith("live-")
+        if not model.products or not model.text.nnz or (not live and not model.cf.nnz):
             raise HTTPException(422, "Insufficient data")
         models[data["id"]] = model
         while len(models) > 4:

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { discountPercent } from '../api/src/discounts.js';
+import { validPrice, cover } from './books-source.mjs';
 import { fixture } from '../api/prisma/fixture.js';
 import { nextSession, searchKeyword } from '../api/src/events.js';
 import { selectBooks } from '../api/src/selection.js';
@@ -107,4 +109,29 @@ test('Chuẩn hóa từ khóa và bỏ thông tin nhạy cảm', () => {
   assert.equal(searchKeyword('  LỊCH   SỬ '), 'lịch sử');
   for(const term of ['OTP 1234','090.123.4567','a@example.org','１２３４５６','token bí mật','mật khẩu riêng'])
     assert.equal(searchKeyword(term), null);
+});
+
+test('Giá nguồn là số nguyên dương, giá bìa có thể trống', () => {
+  assert(validPrice({price:59000,originalPrice:null}));
+  assert(validPrice({price:59000,originalPrice:59000}));
+  for (const price of [null,0,-1,1.5,'59000',NaN]) assert(!validPrice({price,originalPrice:null}));
+  for (const originalPrice of [50000,0,undefined,69000.5]) assert(!validPrice({price:59000,originalPrice}));
+});
+
+test('Làm tròn phần trăm và ẩn giảm giá bằng không', () => {
+  assert.equal(discountPercent(59000,69000),14);
+  for(const pair of [[0,1],[59000,null],[1,1],[2,1],[99999,100000]]) assert.equal(discountPercent(...pair),null);
+});
+
+test('Từ chối đường dẫn ngoài covers và bìa khác mã', async () => {
+  for(const coverPath of ['../books.csv','covers/../books.json','covers/fahasa_2.jpg','C:\\covers\\fahasa_1.png'])
+    await assert.rejects(cover('.', {coverPath,sourceId:'fahasa_1'}), /Đường dẫn bìa/);
+});
+
+test('Ưu tiên nhãn đã rà soát và giữ nhóm chờ duyệt khi thiếu căn cứ', async () => {
+  const { categoryFor } = await import('./books-categories.mjs');
+  const weak = { name: 'Kỹ năng sống', score: 0.001 };
+  const row = { sourceId: 'fahasa_12138', title: 'Kỹ Thuật Ghi Âm', author: '', description: '' };
+  assert.equal(categoryFor(row, weak), 'Nghệ thuật');
+  assert.equal(categoryFor({ ...row, sourceId: '', title: '' }, weak), 'Sách khác');
 });

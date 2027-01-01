@@ -1,57 +1,44 @@
-# Nhà sách
+# An Nam Book
 
 Ứng dụng tiếng Việt bán sách COD. React gọi Express qua `/api`. Express quản lý tài khoản, giỏ, tồn kho, đơn và sự kiện trong PostgreSQL qua Prisma. FastAPI xếp hạng sách. Redis giữ kết quả gợi ý trong 10 phút.
 
 ## Kho sách FAHASA và ảnh trong PostgreSQL
 
-Đợt nhập ngày 27/12/2026 đã lưu 1.000 sách và 1.000 bìa trong database Compose `bookstore`. [Mở danh sách bản nháp](http://127.0.0.1:5173/admin/books?source=FAHASA&status=draft) bằng tài khoản quản trị. Chỉ cần chạy các lệnh dưới đây để mở lại một bản cài đặt đã nhập dữ liệu.
+Cửa hàng local có **1.000 sách FAHASA đang bán** và 200 sách DEMO đã ẩn. Xem [danh mục](http://127.0.0.1:5173/danh-muc-sach), [Admin](http://127.0.0.1:5173/admin/books?source=FAHASA&status=visible) và [báo cáo nhập ngày 01/01/2027](reports/BOOKS_IMPORT_REPORT.md). Để mở lại database đã nhập, chạy từ thư mục gốc trong PowerShell với Docker Desktop và Node 22.12 trở lên.
 
 ```powershell
-cd C:\DATN_2\An_Nam_Book
-docker compose --profile app up -d --wait
-npm run books:verify
-```
-
-Cửa hàng đọc từ API. Bảng `ProductImage` chứa `imageData Bytes` (PostgreSQL `BYTEA`), MIME, dung lượng, kích thước và SHA-256. `GET /api/books/:id/cover` kiểm tra trạng thái và quyền trước khi trả ảnh hoặc HTTP 304. API danh sách chỉ trả đường dẫn ảnh. Ảnh nháp chỉ dành cho ADMIN và SUPER_ADMIN. Các thư mục nguồn, bản sao lưu và thông tin nguồn riêng trong `ProductOrigin` không được phân phối qua web.
-
-### Cách duyệt sách trước khi bán
-
-1. Lọc **Nguồn sách → FAHASA**. Dùng **Kiểm tra dữ liệu** để tìm sách thiếu giá, tồn kho, thông tin phụ hoặc danh mục chờ duyệt. Mở **Xem** để kiểm tra bìa, tác giả, mô tả và sách tương tự. Đối chiếu đúng ấn bản vì ảnh từ ViOCRVQA có thể khác bản in.
-2. Chọn một hoặc nhiều dòng rồi **Sửa giá và kho**. Hoặc chọn **Tải mẫu giá và kho** và nhập lại bằng **Nhập giá và kho**. Excel .xlsx hoặc CSV UTF-8 dùng tiêu đề `Mã sách,Giá bán,Tồn kho,Giá nhập,Giá niêm yết`. Chỉ mã sách và ít nhất một giá trị cần sửa là bắt buộc. Dùng số nguyên đồng, không định dạng phân tách hàng nghìn. Ô trống giữ giá trị cũ. Tồn kho là số tuyệt đối sau điều chỉnh. Mỗi tệp tối đa 1.000 dòng, có xem trước và xác nhận. Lỗi một dòng hủy cả giao dịch.
-3. Mở **Sửa**, xác nhận danh mục được đề xuất hoặc chọn danh mục khác. Chỉ bật **Đang kinh doanh** sau khi đã có giá bán dương và số tồn xác định. Tồn bằng 0 tương ứng hết hàng. Giá nhập, giá niêm yết, số trang và ISBN còn thiếu có thể bổ sung sau. Nhập tệp giá không tự xuất bản.
-4. **Ẩn sách mẫu** cần xác nhận và chỉ áp dụng với nguồn DEMO sau khi kiểm chứng đủ 1.000 cặp sách và bìa. Nên duyệt sách thật trước để tránh cửa hàng trống. Các đơn cũ, lịch sử và liên kết được giữ. Script seed demo sẽ dừng khi database đã chứa FAHASA.
-
-### Tái tạo trên một bản cài đặt khác
-
-Trước khi áp dụng migration cho một database có dữ liệu, tạo bản sao lưu riêng. Ví dụ PowerShell từ thư mục gốc với Docker Desktop và Node 22.12 trở lên.
-
-```powershell
-npm ci
-docker compose up -d --wait db redis ai
-New-Item -ItemType Directory -Path backups -Force | Out-Null
-$file = "books_$(Get-Date -Format yyyyMMddHHmmss).dump"
-docker compose exec -T db pg_dump -U bookstore -d bookstore -Fc -f "/tmp/$file"
-if ($LASTEXITCODE -ne 0) { throw "Sao lưu thất bại" }
-docker compose cp "db:/tmp/$file" "backups/$file"
-if ($LASTEXITCODE -ne 0) { throw "Sao chép thất bại" }
-docker compose exec -T db pg_restore -l "/tmp/$file" | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "Không đọc được bản sao lưu" }
 docker compose --profile app up -d --build --wait
-npm run books:validate
-npm run books:preview
-npm run books:import
-npm run books:verify -- --with-source
+npm.cmd run books:verify
 ```
 
-Migration `202612270001_fahasa` được API thực thi qua Prisma migrate deploy. Nguồn mặc định `Data/fahasa` gồm `books.json`, `books.csv` và `covers/`. Đặt `BOOKS_DIR` nếu dùng vị trí khác. Các lệnh nhập chỉ dành cho người vận hành có quyền Docker local. `BOOKS_TEST_DB=book_qa_<chuỗi số>` dùng cho bản khôi phục đã migrate. Không đặt biến này khi làm việc với `bookstore`.
+Lệnh `npm.cmd run dev` vẫn khởi động Compose với chế độ watch. Backend dùng Prisma migrate deploy lúc khởi động. Với volume cũ chưa nâng cấp, hãy sao lưu PostgreSQL trước khi khởi động API có migration mới. Cửa hàng dùng được ảnh sau khi rebuild nhờ bảng ProductImage trong volume pgdata. Chỉ các lệnh kiểm tra và nhập cần thư mục nguồn.
 
-`books:preview` tương đương `books:import -- --dry-run`. Lệnh nhập tự kiểm tra nguồn, phân loại qua FastAPI và ghi theo transaction 25 cuốn. Khóa duy nhất là cặp nguồn và sourceId. Nếu gián đoạn, chạy lại cùng lệnh. Sách đã có checksum khớp được bỏ qua, kể cả khi quản trị đã thay đổi giá. Khi checksum nguồn thay đổi, lô dừng để kiểm tra. Xem lỗi tại `backups/books/*-errors.json`. Giữ riêng các tệp dump vì chúng chứa cả dữ liệu tài khoản và giao dịch.
+### Nhập hoặc đối chiếu nguồn mới
 
-`books:verify` đọc trực tiếp bản gốc lưu trong PostgreSQL, giải mã từng ảnh, kiểm tra checksum và dựng lại chỉ mục nội dung bằng AI Service. Tùy chọn `--with-source` đối chiếu thêm với dữ liệu trên đĩa. [Nhật ký kiểm thử và danh sách tệp](PROJECT_PROGRESS.md) ghi lại kết quả thực tế.
+Cài phụ thuộc bằng `npm.cmd ci` nếu máy chưa có. Đặt bộ sách trong `Data/Fahasa` hoặc chỉ định `BOOKS_DIR`. JSON là nguồn duy nhất để ghi. CSV đối chiếu đủ 12 trường theo sourceId, ô giá bìa trống tương ứng null. Trình nhập đọc nguồn ở chế độ chỉ đọc, giải mã tệp trong `covers/` và so SHA-256. Giữ file nguồn và dump ngoài Git và Docker build.
+
+```powershell
+npm.cmd run books:check
+npm.cmd run books:import
+npm.cmd run books:verify
+```
+
+- `books:validate` chỉ kiểm tra nguồn. `books:check`, `books:preview` và `books:import -- --dry-run` đối chiếu thêm PostgreSQL và AI, không ghi DB.
+- `books:import` kiểm tra Docker local và tên DB, ghi `backups/bookstore-<UTC>.dump` rồi đọc toàn bộ bằng pg_restore. Một giao dịch Prisma Serializable có khóa tư vấn xử lý từng nhóm 50 cuốn. Nếu một nhóm lỗi, toàn bộ giao dịch bị hủy. Lệnh kiểm tra lại DB, dựng chỉ mục AI và tăng phiên bản cache sách và thống kê đúng DB. Nhật ký mỗi lần ghi nằm trong `backups/books/`. Nếu bước Redis hoặc AI lỗi sau khi giao dịch đã hoàn tất, khôi phục dịch vụ rồi chạy lại lệnh nhập.
+- Khóa ghép `source + sourceId` giữ ID và slug. Trình nhập nâng cấp bản nháp cũ, nhận giá mới khi giá trước đó còn khớp nguồn và bỏ qua bản ghi đã đồng bộ. Khác biệt nội dung, ảnh, giá quản trị, trạng thái ẩn hoặc tên trùng với sách cũ cần đối chiếu qua `*-errors.json`. Không ghép theo tên.
+- **Kho thử nghiệm** dùng `demoOpeningStock` trong `scripts/books-local.json`, hiện là 10 cuốn mỗi đầu sách mới hoặc bản nháp chưa có tồn. Giữ nguyên mọi tồn đã nhập, kể cả 0. Khi nhập lần đầu, sách được gán nhóm theo nhan đề, tác giả, mô tả và TF-IDF rồi công khai. Các nhãn đã rà soát theo phần số của mã `fahasa_…` nằm trong `scripts/books-reviewed.json`. Khi chạy lại, chỉ gán lại nhóm đã duyệt nếu sách còn ở nhóm do lần nhập trước gán. Chỉ ẩn nguồn DEMO sau khi đủ 1.000 sách thật. Đối chiếu tồn thực và [duyệt sách còn thiếu căn cứ phân loại](http://127.0.0.1:5173/admin/books?source=FAHASA&missing=review) trước khi sử dụng cho kinh doanh.
+- `books:verify` so nguồn với DB, kiểm tra AI, duyệt 20 trang API mỗi trang 50 cuốn, tải và đối chiếu toàn bộ ảnh qua cổng `DEV_WEB_PORT` (mặc định 5173). Tùy chọn cũ `--with-source` vẫn được chấp nhận. Biến `BOOKS_TEST_DB=book_qa_<số>` chỉ dành cho QA tách biệt và bỏ qua HTTP của cửa hàng chính. Để trống biến khi làm việc với `bookstore`.
+- Khi cần hoàn tác, chạy riêng `npm.cmd run books:rollback`. Lệnh sao lưu trước, đọc lần nhập gần nhất có thay đổi trong ResearchRun, kiểm tra phiên bản từng sách rồi khôi phục giá, kho, danh mục, trạng thái và ProductOrigin. Nếu có chỉnh sửa sau nhập, giao dịch dừng. Sách mới được giữ ở dạng nháp, các liên kết, danh mục, nhật ký kiểm toán và biến động kho được bảo lưu. Lần nhập lại không có thay đổi giữ nguyên mốc hoàn tác. Đợt điều chỉnh danh mục được ghi riêng nên hoàn tác một lần chỉ phục hồi các nhóm của đợt đó.
+
+### Sử dụng kho sách
+
+Giá bán và giá bìa là số nguyên đồng trong Product.price và Product.listPrice. API dùng name, coverUrl, sourceId và discountPercent. Trường nguồn chi tiết và dữ liệu ảnh nhị phân nằm riêng. `GET /api/books/:id/cover` kiểm tra quyền và hỗ trợ ETag. `GET /api/products?paged=1&page=1&size=20` nhận q, category, author, publisher, min, max, discount=1 và sort=asc|desc|new|discount. Thêm semantic=1 để mở rộng tìm kiếm bằng nội dung. Sách mới dựa trên thời điểm thêm vào kho nếu thiếu ngày phát hành. Khi quản trị chưa chọn sách nổi bật, trang chủ hiển thị các cuốn tiết kiệm nhiều tiền nhất theo giá bìa. Bán chạy chỉ tính đơn đã hoàn thành và đã thanh toán.
+
+Trong Admin, chọn **Nguồn sách → FAHASA**. Dùng **Xem** để đối chiếu bìa, gợi ý, ghi công và mô tả. Dùng **Sửa** để đổi danh mục, ảnh, giá và trạng thái. **Sửa giá và kho** hoặc **Nhập giá và kho** hỗ trợ tối đa 1.000 dòng CSV UTF-8 hay Excel với tiêu đề `Mã sách,Giá bán,Tồn kho,Giá nhập,Giá niêm yết`. Số tồn là giá trị tuyệt đối, ô trống giữ dữ liệu cũ. Giá và tên trong OrderItem được lưu tại thời điểm đặt đơn.
 
 ## Tài khoản, giỏ hàng và thanh toán COD
 
-Bảng Tài khoản dẫn tới đăng nhập, đăng ký hoặc hồ sơ tại `/tai-khoan`. Giỏ hàng ở `/gio-hang`, thanh toán ở `/thanh-toan`. Giả định phí giao hàng là **0 đồng cho mọi đơn**. Tổng COD bằng tiền sách, như phép tính trong phiên bản trước.
+Bảng Tài khoản dẫn tới đăng nhập, đăng ký hoặc hồ sơ tại `/tai-khoan`. Giỏ hàng ở `/gio-hang`, thanh toán ở `/thanh-toan`. Phí vận chuyển và ngưỡng miễn phí lấy từ cấu hình cửa hàng. Tổng COD bằng tiền sách cộng phí giao hàng và trừ ưu đãi hợp lệ.
 
 Với database hiện có, chạy `docker compose up -d --build api web`. API tự chạy `prisma migrate deploy` trước khi phục vụ. Khi chạy Node trực tiếp, cấu hình `DATABASE_URL` trỏ đúng PostgreSQL rồi chạy các lệnh sau từ thư mục gốc trước khi mở hai tiến trình dev như thường lệ.
 
@@ -156,7 +143,7 @@ Mở [trang nhà sách](http://127.0.0.1:5173/) và chọn **Đăng nhập**. N�
 | `ban1@demo.test` | Minh, thường đọc công nghệ. |
 | `admin@demo.test` | Quản trị sách, tồn kho, đơn và báo cáo. |
 
-Để thử một đơn COD, đăng nhập bằng `ban2@demo.test`, tìm **Mùa gió qua phố**, mở sách mã `S001` rồi thêm 2 cuốn vào giỏ. Với giá ban đầu, tổng là **160.000 đồng**. Nhập thông tin người nhận, chọn **Xác nhận đặt hàng** rồi mở **Đơn hàng** để xem lại.
+Chỉ trong database seed riêng, để thử một đơn COD, đăng nhập bằng `ban2@demo.test`, tìm **Mùa gió qua phố**, mở sách mã `S001` rồi thêm 2 cuốn vào giỏ. Với giá ban đầu, tổng là **160.000 đồng**. Nhập thông tin người nhận, chọn **Xác nhận đặt hàng** rồi mở **Đơn hàng** để xem lại.
 
 Image API tạo Prisma Client khi build và chạy `prisma migrate deploy` trước khi lắng nghe. FastAPI nạp trọng số từ `ai/model.json` và xây ma trận TF-IDF ở yêu cầu đầu tiên. Khi danh mục đổi nội dung, dịch vụ tính lại ma trận. Giao diện dùng Vite chuyển tiếp đến Express. Docker chỉ công bố cổng web trên loopback.
 
@@ -166,7 +153,7 @@ Image API tạo Prisma Client khi build và chạy `prisma migrate deploy` trư�
 cd C:\DATN_2\An_Nam_Book
 curl.exe -i http://127.0.0.1:5173/api/health
 curl.exe -i http://127.0.0.1:5173/api/ready
-curl.exe http://127.0.0.1:5173/api/products/S001
+curl.exe http://127.0.0.1:5173/api/products/fahasa_262
 docker compose logs --tail=30 api ai
 ```
 
@@ -194,7 +181,7 @@ docker compose up -d --wait api web
 - **Phiên và sự kiện.** JWT HS256 có hạn 15 phút, nằm trong cookie HttpOnly. API kiểm tra chữ ký, issuer, audience, thời hạn và bản ghi phiên trong PostgreSQL. Người dùng đăng nhập lại khi hết hạn. Phiên hành vi dùng cookie riêng và bắt đầu phiên mới sau 30 phút không hoạt động. Server gán thời gian UTC. Khóa chính của sự kiện là eventId. Click tham chiếu impression đã ghi và server lấy lại vị trí, phiên bản từ chính impression đó. Purchase là sự kiện lịch sử ở thời điểm đặt COD, kể cả khi đơn được hủy sau đó.
 - **Gợi ý.** Baseline đếm các sessionId mua khác nhau cho mỗi sách trong cửa sổ 30 ngày ngay trước lúc dự đoán. TF-IDF dùng thể loại, tác giả và mô tả. Hồ sơ cộng các vector theo trọng số xem/thêm/mua 1/3/5. Node loại sách đã đặt mua, ẩn, hết hàng và mã trùng, lấy tối đa 5, bù từ baseline nếu thiếu. Cache tách theo DB, tài khoản, phiên bản mô hình và số phiên bản lịch sử. Tương tác mới tăng phiên bản trong giao dịch. Khi trúng cache vẫn đọc lại điều kiện bán. Hết thời hạn gọi Python dùng baseline. Khi Redis lỗi vẫn truy vấn nguồn gốc.
 - **Dashboard.** Hai ngày nhập là ngày địa phương ở Việt Nam, tính đến hết ngày cuối. Phễu chỉ ghi nhận các bước xảy ra theo thứ tự thời gian trong khoảng lọc, mỗi phiên tối đa một lần mỗi bước. CTR lấy nhóm impression trong khoảng lọc rồi đếm bao nhiêu impression từng có click. Danh sách quan tâm đếm view_product. Có danh sách sự kiện gần nhất để đối chiếu mã phiên, đơn và thẻ.
-- **Phạm vi triển khai.** Tiền là số nguyên VND. Các trạng thái đơn gồm chờ xác nhận, đã xác nhận, hoàn thành hoặc đã hủy. Tài khoản tự đăng ký luôn là khách. Bìa hiển thị tên và tác giả từ bản ghi sách.
+- **Phạm vi triển khai.** Tiền là số nguyên VND. Các trạng thái đơn gồm chờ xác nhận, đã xác nhận, hoàn thành hoặc đã hủy. Tài khoản tự đăng ký luôn là khách. Bìa FAHASA do API phục vụ từ PostgreSQL.
 
 ## Kiểm thử và đánh giá
 

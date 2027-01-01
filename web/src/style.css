@@ -360,3 +360,34 @@ body img.cover.printed-cover{object-fit:contain;background-color:#fcfbf7}
 .shelf-pages a{color:#10533e;font-weight:600;border:1px solid #dce5dc;padding:9px 14px;border-radius:9px}
 .receipt-line,.checkout-lines li{display:flow-root}
 .receipt-cover{float:left;width:48px;height:60px;margin:0 12px 6px 0;object-fit:contain}
+
+.book-description{white-space:pre-wrap;overflow-wrap:anywhere}
+.book-tile,.description-grid>*,.purchase,.gallery{min-width:0;overflow-wrap:anywhere}
+.book-title,.book-card .meta,.book-tile .reason{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.book-card .meta{white-space:nowrap;display:block;text-overflow:ellipsis}
+.book-card .book-title{min-height:2.8em}
+.book-display img.printed-cover{width:83%;aspect-ratio:1}
+.gallery-stage img.printed-cover{aspect-ratio:1}
+.tile-tools{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px}
+.tile-tools button,.tile-tools a{font-size:13px;min-height:36px;padding:6px 12px}
+.tile-tools .favorite{background:transparent;color:var(--ink);border:1px solid var(--line);display:inline-grid;place-items:center;padding:7px}
+.tile-tools .favorite[aria-pressed=true]{color:#a7332e}
+.tile-tools .heart{width:18px;height:18px}
+.catalog-filters label.check-line{display:flex;align-items:center;gap:8px;min-height:46px}
+.catalog-filters input[type=checkbox]{width:18px;height:18px}
+.categories .text-button{margin-top:20px}
+@media(max-width:680px){
+ .tile-tools button{padding:5px;font-size:12px}
+ .book-card .price-line{min-height:48px;gap:4px 7px;align-content:start}
+ .section-heading:has(select){flex-wrap:wrap}
+ .section-heading select{max-width:100%}
+ .catalog-filters label.check-line{grid-column:1/-1}
+}
+
+.tile-stock{font-size:12px;color:var(--muted);white-space:nowrap}
+.book-tile{container-type:inline-size}
+@container(max-width:225px){
+ .tile-tools{flex-wrap:wrap}
+ .tile-stock{order:3;width:100%}
+ .book-card .price-line{min-height:48px;align-content:start}
+}

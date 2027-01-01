@@ -62,7 +62,7 @@ try {
     );
   }
   const pub = await ok(c('/products/' + id));
-  for (const key of ['source', 'sourceUrl', 'cost', 'imageData', 'origin', 'categoryInferred', 'sourceId'])
+  for (const key of ['source', 'sourceUrl', 'cost', 'imageData', 'origin', 'categoryInferred'])
     assert(!(key in pub));
   assert.equal(pub.price, 99000);
   const cover = await fetch(host + book.coverUrl);

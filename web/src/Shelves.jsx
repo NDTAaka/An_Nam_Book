@@ -2,15 +2,10 @@ import React from 'react';
 import { track } from './tracking.js';
 import { recordSearchClick, Book, go, Result, useLoad } from './ui.jsx';
 
-export function newReleases(books) {
-  const today = new Date(Date.now()+7*3600000).toISOString().slice(0,10);
-  return books.filter(b=>b.isNew || (b.releasedAt && b.releasedAt.slice(0,10)<=today))
-    .sort((a,b)=>Number(b.isNew)-Number(a.isNew) || (b.releasedAt||'').localeCompare(a.releasedAt||'') || a.name.localeCompare(b.name,'vi'));
-}
 const formatDay = date => date.slice(0,10).split('-').reverse().join('/');
 function CategorySelect({ categories, value, onChange }) {
   return <label>Thể loại<select name="category" defaultValue={value} onChange={onChange}>
-    <option value="">Tất cả thể loại</option>{categories.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}
+    <option value="">Tất cả thể loại</option>{categories.map(c=><option value={c.id} key={c.id}>{c.name} ({c.count})</option>)}
   </select></label>;
 }
 function CatalogFilters({ categories, params, category }) {
@@ -35,7 +30,10 @@ function CatalogFilters({ categories, params, category }) {
     <label>Giá đến (₫)<input type="number" min="0" name="max" placeholder="Không giới hạn" defaultValue={max}/></label>
     <label>Sắp xếp<select name="sort" defaultValue={params.get('sort') || ''}>
       <option value="">Mặc định</option><option value="asc">Giá tăng dần</option><option value="desc">Giá giảm dần</option>
-      <option value="new">Phát hành mới nhất</option></select></label>
+      <option value="new">Mới nhất</option><option value="discount">Giảm nhiều nhất</option></select></label>
+    <label>Tác giả<input name="author" defaultValue={params.get('author')||''}/></label>
+    <label>Nhà xuất bản<input name="publisher" defaultValue={params.get('publisher')||''}/></label>
+    <label className="check-line"><input type="checkbox" name="discount" value="1" defaultChecked={params.get('discount')==='1'}/>Đang giảm giá</label>
     <button>Áp dụng</button><a href="/danh-muc-sach" onClick={e=>e.currentTarget.closest('form').reset()}>Xóa bộ lọc</a>
   </form>;
 }
@@ -56,7 +54,7 @@ export function BookListing({ recent, params }) {
   request.set('size','20');
   const books=useLoad('/products?'+request);
   const {rows:items=[],page=1,total=0,size=20}=books.data||{};
-  const rows=recent?newReleases(items):items;
+  const rows=items;
   const pageLink=n=>{
     const next=new URLSearchParams(params);
     next.set('page',n);

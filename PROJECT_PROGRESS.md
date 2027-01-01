@@ -1,3 +1,20 @@
+# An Nam Book · Tiến độ ngày 01/01/2027
+
+## Đưa 1.000 sách FAHASA lên cửa hàng local
+
+[Cửa hàng](http://127.0.0.1:5173/) · [Quản trị kho](http://127.0.0.1:5173/admin/books?source=FAHASA&status=visible) · [Báo cáo và kết quả kiểm thử](reports/BOOKS_IMPORT_REPORT.md)
+
+- Đã đối chiếu 12 trường giữa JSON và CSV. Bổ sung giá và công khai 1.000 bản nháp đã có, giữ ID, slug và ảnh. Có 959 giá bìa và 41 giá bìa trống. Kiểm tra HTTP 1.000 bìa khớp SHA-256. Chạy lại không phát sinh sách hoặc thay đổi giá.
+- Giữ tổng 1.200 sản phẩm, ẩn 200 sách DEMO. Đối chiếu bản sao trước nhập, giữ nguyên 102 tài khoản, 473 đơn, 473 dòng đơn, 473 thanh toán và 5.067 sự kiện cùng các liên kết cũ. Cả 14 migration đã có sẵn trên database chính.
+- Đồng bộ 30 danh mục, phân trang, tìm kiếm không dấu, bộ lọc, giảm giá, gợi ý, ảnh, yêu thích, đơn mua và Admin. TF-IDF hoạt động cho kho thật. Redis được làm mới theo phạm vi database. Bán chạy chỉ tính đơn hoàn tất đã thanh toán.
+- Đã chạy kiểm thử Node, Python, lint và build. Thử chức năng ghi, COD, phân quyền, chỉnh sách và hoàn tác trên bản sao QA tách riêng. Cửa hàng chính không phát sinh giao dịch thử.
+- **Cần rà soát trước kinh doanh** gồm tồn thử nghiệm 10 cuốn mỗi đầu sách trong `scripts/books-local.json`, [30 sách chưa đủ căn cứ phân loại](http://127.0.0.1:5173/admin/books?source=FAHASA&missing=review) và các cảnh báo thư viện ghi trong báo cáo.
+- Các lệnh hiện hành là `npm.cmd run books:check`, `npm.cmd run books:import`, `npm.cmd run books:verify`. Chỉ chạy `npm.cmd run books:rollback` khi muốn phục hồi lần nhập gần nhất có thay đổi. Xem [quy trình hiện hành](README.md#kho-sách-fahasa-và-ảnh-trong-postgresql).
+
+---
+
+Các ghi chép dưới đây phản ánh trạng thái ở từng mốc trước khi có giá bán.
+
 # An Nam Sách · Tiến độ ngày 27/12/2026
 
 ## Nhập kho sách FAHASA

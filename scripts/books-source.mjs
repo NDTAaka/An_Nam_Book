@@ -17,31 +17,49 @@ export const columns = [
   'sourceUrl',
   'sourceCoverUrl',
   'viocrImageId',
+  'price',
+  'originalPrice',
 ];
 export function authors(credit) {
   // Keep organization names and suffixes intact. Preserve the original credit in the import record.
   const parts = normalize(credit).split(/(?!,\s*PhD\b),\s*| - |; | và /u);
   return [...new Set(parts.map((x) => x.trim()).filter(Boolean))];
 }
-export function signature(row) {
-  return checksum(JSON.stringify(columns.map((key) => row[key])));
+export function signature(row, fields = columns) {
+  return checksum(JSON.stringify(fields.map((key) => row[key])));
 }
 export async function inspect(bytes) {
   const image = sharp(bytes, { failOn: 'error', limitInputPixels: 25000000 });
   const { format, width, height } = await image.metadata();
-  if (!['jpeg', 'png'].includes(format) || !width || !height) throw Error('Định dạng ảnh không hợp lệ');
+  if (!['jpeg', 'png', 'webp'].includes(format) || !width || !height)
+    throw Error('Định dạng ảnh không hợp lệ');
   await image.raw().toBuffer();
   return { sha256: checksum(bytes), fileSize: bytes.length, width, height, mimeType: 'image/' + format };
 }
 export async function cover(root, row) {
+  const relative = row.coverPath.replaceAll('\\', '/');
   if (
-    !/^covers\/fahasa_\d+\.(png|jpg|jpeg)$/u.test(row.coverPath) ||
-    row.coverPath.split('/')[1].split('.')[0] !== row.sourceId
+    !/^covers\/fahasa_\d+\.(png|jpg|jpeg|webp)$/iu.test(relative) ||
+    relative.split('/')[1].split('.')[0] !== row.sourceId
   )
     throw Error('Đường dẫn bìa không khớp mã');
-  const path = await realpath(resolve(root, row.coverPath));
-  if (dirname(path) !== join(await realpath(root), 'covers')) throw Error('Đường dẫn nằm ngoài bộ dữ liệu');
-  return readFile(path);
+  const path = await realpath(resolve(root, relative));
+  if (path !== join(await realpath(root), relative) || dirname(path) !== join(await realpath(root), 'covers'))
+    throw Error('Đường dẫn nằm ngoài bộ dữ liệu');
+  const bytes = await readFile(path);
+  if (!bytes.length) throw Error('Tệp bìa trống');
+  return bytes;
+}
+export function validPrice(row) {
+  return (
+    Number.isInteger(row.price) &&
+    row.price > 0 &&
+    row.price <= 100000000 &&
+    (row.originalPrice === null ||
+      (Number.isInteger(row.originalPrice) &&
+        row.originalPrice >= row.price &&
+        row.originalPrice <= 100000000))
+  );
 }
 const decode = (bytes) => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 export async function validate(root) {
@@ -64,19 +82,26 @@ export async function validate(root) {
     results = [],
     errors = [];
   const files = new Set(await readdir(join(root, 'covers')));
+  const csvById = new Map(csv.data.map((row) => [row.sourceId, row]));
+  if (csvById.size !== rows.length) throw Error('Trùng mã nguồn CSV');
   for (let i = 0; i < rows.length; i += 8) {
     const group = await Promise.all(
       rows.slice(i, i + 8).map(async (row, j) => {
         try {
+          if (!validPrice(row)) throw Error('Giá bán hoặc giá bìa không hợp lệ');
           for (const key of columns) {
             const v = row[key];
             if (
               key === 'viocrImageId'
-                ? !Number.isSafeInteger(v)
-                : typeof v !== 'string' || !v.trim() || /[\0\uFFFD]/u.test(v)
+                ? !/^\d+$/.test(String(v)) || !Number.isSafeInteger(Number(v))
+                : !['price', 'originalPrice'].includes(key) &&
+                  (typeof v !== 'string' || !v.trim() || /[\0\uFFFD]/u.test(v))
             )
               throw Error('Thiếu hoặc lỗi Unicode ở ' + key);
-            if (String(v).replaceAll('\r\n', '\n') !== csv.data[i + j][key]?.replaceAll('\r\n', '\n'))
+            if (
+              String(v ?? '').replaceAll('\r\n', '\n') !==
+              csvById.get(row.sourceId)?.[key]?.replaceAll('\r\n', '\n')
+            )
               throw Error('CSV khác JSON ở ' + key);
           }
           if (!/^fahasa_\d+$/.test(row.sourceId) || !authors(row.author).length)
@@ -86,14 +111,16 @@ export async function validate(root) {
             if (protocol !== 'https:' || !/(^|\.)fahasa\.com$/i.test(hostname))
               throw Error('URL tham chiếu không hợp lệ');
           }
+          const filename = row.coverPath.replaceAll('\\', '/').split('/')[1];
+          if (!files.has(filename)) throw Error('Thiếu bìa hoặc sai chữ hoa/thường');
           const meta = await inspect(await cover(root, row));
-          if (meta.mimeType !== (row.coverPath.endsWith('.png') ? 'image/png' : 'image/jpeg'))
+          if (meta.mimeType !== 'image/' + filename.split('.').pop().toLowerCase().replace(/^jpg$/, 'jpeg'))
             throw Error('Sai phần mở rộng');
           for (const [key, value] of Object.entries({
             sourceId: row.sourceId,
             title: normalize(row.title).toLowerCase(),
             sourceUrl: row.sourceUrl,
-            viocrImageId: row.viocrImageId,
+            viocrImageId: String(row.viocrImageId),
             sha256: meta.sha256,
             coverPath: row.coverPath,
           })) {
@@ -101,7 +128,7 @@ export async function validate(root) {
             if (set.has(value)) throw Error('Trùng ' + key);
             set.add(value);
           }
-          files.delete(row.coverPath.split('/')[1]);
+          files.delete(filename);
           const tag = meta.mimeType + ' ' + meta.width + 'x' + meta.height;
           counts[tag] = (counts[tag] || 0) + 1;
           return { row, meta, hash: signature(row) };
@@ -115,6 +142,11 @@ export async function validate(root) {
   console.log(
     JSON.stringify({
       books: results.length,
+      json: rows.length,
+      csv: csv.data.length,
+      prices: rows.filter((r) => validPrice(r || {})).length,
+      listPrices: rows.filter((r) => r?.originalPrice != null).length,
+      noListPrice: rows.filter((r) => r?.originalPrice === null).length,
       errors: errors.length,
       unreferenced: files.size,
       images: counts,

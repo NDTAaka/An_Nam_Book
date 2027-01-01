@@ -1,10 +1,13 @@
+import { go } from './router.js';
+import { Heart, FavoriteButton } from './Favorites.jsx';
 import { track } from './tracking.js';
 import React, { useEffect, useRef, useState } from 'react';
-export const money = n => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(n);
+const vnd = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
+export const money = n => Number.isFinite(n) ? vnd.format(n) : '—';
 export const date = n => new Date(n).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
 export const payment = { pending:'Chờ xác minh',processing:'Đang xử lý',failed:'Thanh toán thất bại',expired:'Hết hạn',cancelled:'Đã hủy',partially_refunded:'Đã hoàn một phần',review:'Cần đối soát', paid: 'Đã thanh toán', unpaid: 'Chưa thanh toán', refund_pending: 'Chờ hoàn tiền', refunded: 'Đã hoàn tiền' };
 export const statuses = { pending: 'Chờ xác nhận', confirmed: 'Đã xác nhận', preparing:'Đang chuẩn bị hàng', shipping:'Đang giao hàng', delivered:'Đã giao hàng', returned:'Hoàn trả', completed: 'Hoàn thành', cancelled: 'Đã hủy' };
-export { go } from './router.js';
+export { go };
 export async function api(path, method = 'GET', body) {
   let res;
   try { res = await fetch('/api' + path, { method, credentials: 'same-origin', headers: { 'X-An-Nam-Request': '1',
@@ -50,10 +53,23 @@ export function Field({ label, ...props }) { return <label>
 export function categoryArt(categoryId) {
   const artwork = { 'van-hoc':'literature', 'cong-nghe':'economics', 'lich-su':'history',
     'tu-nhien':'mind', 'doi-song':'arts', 'thieu-nhi':'children' };
-  return '/art/' + (artwork[categoryId] || 'literature') + '.png';
+  const groups = [
+    [/thieu-nhi|nuoi-day-con|giao-duc|truyen-tranh/, 'children'],
+    [/kinh-|marketing|tai-chinh|cong-nghe-thong-tin/, 'economics'],
+    [/chinh-tri|tieu-su|lich-su/, 'history'],
+    [/nghe-thuat|vien-tuong|nau-an/, 'arts'],
+    [/khoa-hoc|tam-ly|ky-nang|phat-trien|suc-khoe|triet-hoc/, 'mind'],
+  ];
+  const group = groups.find(([pattern]) => pattern.test(categoryId));
+  return '/art/' + (artwork[categoryId] || group?.[1] || 'literature') + '.png';
+}
+export function fallbackCover(event) {
+  const img = event.currentTarget;
+  if (img.getAttribute('src') !== '/art/literature.png') img.src = '/art/literature.png';
+  else img.hidden = true;
 }
 export function Cover({ book }) {
-  if (book.coverUrl) return <img className="cover printed-cover" loading="lazy" decoding="async" src={book.coverUrl} alt=""/>;
+  if (book.coverUrl) return <img className="cover printed-cover" loading="lazy" decoding="async" src={book.coverUrl} alt={book.name} onError={fallbackCover}/>;
   return <div className={'cover tone-'+book.categoryId} aria-hidden="true">
     <span>{book.author}</span><strong>{book.name}</strong>
     <img className="jacket-art" src={categoryArt(book.categoryId)} alt="" loading="lazy"/>
@@ -63,17 +79,48 @@ export function Cover({ book }) {
 export function recordSearchClick(productId) {
   track('search_click',{productId});
 }
-export function Book({ book, onClick, rank }) {
-  const discounted = book.listPrice > book.price;
-  return <a className="book-card" href={'/sach/'+encodeURIComponent(book.id)} onClick={onClick}
+export function Price({ book, detail = false }) {
+  if (!(book.price > 0)) return <span>Chưa có giá bán</span>;
+  return <span className="price-line">
+    <strong className={detail ? 'detail-price' : 'book-price'}>{money(book.price)}</strong>
+    {book.listPrice > book.price && <del>{money(book.listPrice)}</del>}
+    {book.discountPercent > 0 && <small>−{book.discountPercent}%</small>}
+  </span>;
+}
+
+export const BookActions = React.createContext({});
+export function Book({ book, onClick, rank, showFavorite = true }) {
+  const { user, changed } = React.useContext(BookActions);
+  const action = useAction(), request = useRef();
+  const login = '/dang-nhap?' + new URLSearchParams({next:'/sach/'+book.id});
+  const add = () => action.run(async () => {
+    if (!user) return go(login);
+    request.current ??= crypto.randomUUID();
+    await api('/cart/'+encodeURIComponent(book.id),'POST',{quantity:1,eventId:request.current});
+    request.current = null;
+    sessionStorage.removeItem('checkout-'+user.id);
+    changed();
+    return 'Đã thêm vào giỏ.';
+  });
+  return <div className="book-tile"><a className="book-card" href={'/sach/'+encodeURIComponent(book.id)} onClick={onClick}
     onAuxClick={event => { if (event.button === 1) onClick?.(event); }}>
     <div className="book-display"><Cover book={book}/>{rank && <span className="rank">{String(rank).padStart(2,'0')}</span>}</div>
     <small className="category-label">{book.category?.name || book.categoryId}</small>
     <strong className="book-title">{book.name}</strong><span className="meta">{book.author}</span>
-    <span className="price-line"><b className="book-price">{money(book.price)}</b>{discounted && <>
-      <del>{money(book.listPrice)}</del><small>−{Math.round(100*(1-book.price/book.listPrice))}%</small></>}</span>
+    <Price book={book}/>
+  </a>
+    <div className="tile-tools">
+      <button type="button" disabled={action.busy || !book.stock || !(book.price > 0)} onClick={add}
+        aria-label={(book.stock ? 'Thêm vào giỏ ' : 'Hết hàng ') + book.name}>
+        {book.stock ? 'Thêm vào giỏ' : 'Hết hàng'}
+      </button>
+      {book.stock > 0 && <small className="tile-stock">Còn {book.stock}</small>}
+      {showFavorite && (user ? <FavoriteButton id={book.id} compact/> :
+        <a className="favorite" aria-label={'Yêu thích '+book.name} href={login}><Heart/></a>)}
+    </div>
+    {action.message && <small role="status">{action.message}</small>}
     {book.reason && <small className="reason">{book.reason}</small>}
-  </a>;
+  </div>;
 }
 export function QuickView({ book, close }) {
   const ref = useRef(null);

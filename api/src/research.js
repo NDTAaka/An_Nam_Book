@@ -59,6 +59,9 @@ export async function snapshot(cutoff, weights = configWeights, live = false) {
   const products = books.map((p) => ({
     id: p.id,
     name: p.name,
+    price: p.price,
+    visible: p.visible,
+    stock: p.stock,
     author: p.author,
     category: p.category.name,
     description: p.description,

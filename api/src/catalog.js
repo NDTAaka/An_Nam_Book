@@ -197,12 +197,12 @@ export function installCatalog(api) {
   }
   api.get(['/admin/books', '/admin/inventory'], async (req, res) => {
     const q = req.query,
-      where = search(q, ['name', 'isbn', 'author', 'id']);
+      where = search(q, ['name', 'isbn', 'author', 'id', 'sourceId']);
     where.deletedAt = q.status === 'deleted' ? { not: null } : null;
     if (q.status === 'draft' || q.status === 'hidden' || q.status === 'visible')
       where.publication = { draft: 'DRAFT', hidden: 'HIDDEN', visible: 'PUBLISHED' }[q.status];
     if (q.source) where.source = oneOf(q.source, ['FAHASA', 'MANUAL', 'DEMO']);
-    if (q.missing === 'review') where.categoryInferred = true;
+    if (q.missing === 'review') where.AND = { OR: [{categoryInferred:true}, {category:{name:'Sách khác'}}] };
     if (q.missing === 'price') where.AND = { price: null };
     if (q.missing === 'stock') where.AND = { stock: null };
     if (q.missing === 'details')

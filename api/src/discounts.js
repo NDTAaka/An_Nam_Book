@@ -1,3 +1,8 @@
+export function discountPercent(price, listPrice) {
+  if (!(price > 0 && listPrice > price)) return null;
+  return Math.round(((listPrice - price) / listPrice) * 100) || null;
+}
+
 // Allocate whole đồng in productId order. Cumulative rounding preserves the exact total.
 export function allocateDiscount(weights, discount) {
   if (!discount) return weights.map(() => 0);

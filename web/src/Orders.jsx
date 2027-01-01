@@ -1,5 +1,5 @@
 import React from 'react';
-import { api, Cover, date, money, payment, Result, statuses, useAction, useLoad } from './ui.jsx';
+import { api, fallbackCover, Cover, date, money, payment, Result, statuses, useAction, useLoad } from './ui.jsx';
 import { Totals } from './Cart.jsx';
 
 function PurchaseCard({ order }) {
@@ -46,7 +46,7 @@ export function Order({ id, admin }) {
         <p>{o.code||o.id} · {date(o.createdAt)}</p>
         <strong>{statuses[o.status]}</strong>
         <p>{o.recipient} · {o.phone} · {o.address}</p>{o.note && <p>Ghi chú · {o.note}</p>}
-        <ul>{o.items.map(i=><li key={i.productId} className="receipt-line">{i.coverUrl&&<img className="receipt-cover" src={i.coverUrl} loading="lazy" alt=""/>}{i.title} · {i.quantity} × {money(i.price)}{i.lineDiscount > 0 && ' · Giảm ' + money(i.lineDiscount)}</li>)}</ul>
+        <ul>{o.items.map(i=><li key={i.productId} className="receipt-line">{i.coverUrl&&<img className="receipt-cover" src={i.coverUrl} loading="lazy" alt={i.title} onError={fallbackCover}/>}{i.title} · {i.quantity} × {money(i.price)}{i.lineDiscount > 0 && ' · Giảm ' + money(i.lineDiscount)}</li>)}</ul>
         <p>{o.carrier} {o.tracking}</p><p>{o.coupon&&'Mã giảm giá · '+o.coupon}</p>
         <Totals cart={{...o,subtotal:o.items.reduce((s,i)=>s+i.quantity*i.price,0)}}/>
         <h2>{o.method} · {money(o.total)}</h2>

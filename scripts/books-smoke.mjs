@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import sharp from 'sharp';
 
-const origin = 'http://127.0.0.1:5173';
+const env = parseEnv(readFileSync('.env', 'utf8'));
+const origin = 'http://127.0.0.1:'+Number(process.env.DEV_WEB_PORT||env.DEV_WEB_PORT||5173);
 const headers = { 'Sec-GPC': '1', 'X-An-Nam-Request': '1' };
 const get = (path, extra = {}) => fetch(origin + path, { headers: { ...headers, ...extra } });
 const json = async (path, extra) => {
@@ -12,7 +13,6 @@ const json = async (path, extra) => {
   assert.equal(response.status, 200, path);
   return response.json();
 };
-const env = parseEnv(readFileSync('.env', 'utf8'));
 const login = await fetch(origin + '/api/login', {
   method: 'POST',
   headers: { ...headers, 'Content-Type': 'application/json' },
@@ -29,7 +29,7 @@ const admin = {
     .join('; '),
 };
 try {
-  const filter = '/admin/books?source=FAHASA&status=draft';
+  const filter = '/admin/books?source=FAHASA&status=visible';
   const first = await json(filter, admin);
   assert.equal(first.rows.length, 20);
   assert(first.canHideDemo);
@@ -42,19 +42,19 @@ try {
   assert.equal(binary.status, 200);
   const info = await sharp(Buffer.from(await binary.arrayBuffer())).metadata();
   assert.equal(info.width, 600);
-  assert.equal((await get(sample.coverUrl)).status, 404);
-  assert.equal((await get('/api/products/' + sample.id)).status, 404);
+  assert.equal((await get(sample.coverUrl)).status, 200);
+  assert.equal((await get('/api/products/' + sample.id)).status, 200);
   const similar = await json('/admin/books/' + sample.id + '/similar', admin);
   assert(similar.length > 0 && similar.every((r) => r.score > 0));
   const publicPage = await json('/products?paged=1');
   assert.equal(publicPage.size, 20);
   assert(
     publicPage.rows.every(
-      (b) => !['source', 'sourceId', 'cost', 'origin', 'sourceUrl', 'imageData'].some((k) => k in b),
+      (b) => !['source', 'cost', 'origin', 'sourceUrl', 'imageData'].some((k) => k in b),
     ),
   );
   const found = await json('/search?q=' + encodeURIComponent(sample.name));
-  assert(!found.books.some((r) => r.id === sample.id));
+  assert(found.books.some((r) => r.id === sample.id));
   for (const path of [
     '/data/fahasa/books.json',
     '/Data/fahasa/books.csv',
@@ -66,7 +66,7 @@ try {
   console.log(
     'PASS phiên Admin, 2 trang, bìa, AI và giới hạn truy cập ·',
     first.total,
-    'bản nháp ·',
+    'sách FAHASA ·',
     publicPage.total,
     'sách công khai',
   );

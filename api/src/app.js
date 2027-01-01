@@ -15,6 +15,7 @@ import { recommendations } from './recommend.js';
 import { dateRange, summarize } from './metrics.js';
 
 import { installAuth, sessionUser } from './auth.js';
+import { discountPercent } from './discounts.js';
 import { cover } from './book-business.js';
 import { findBooks, discovery, catalogPage, publicFields } from './search.js';
 import { installAccount } from './addresses.js';
@@ -22,12 +23,12 @@ import { installAccount } from './addresses.js';
 import { installPublic,installContent } from './content.js';
 import { installCatalog } from './catalog.js';
 import { installManagement } from './management.js';
-import { audit, guard, invalidate, settings } from './operations.js';
+import { audit, guard, invalidate, settings, paging } from './operations.js';
 import { lowStock, statistics } from './statistics.js';
 
 export const app = express();
 const api = express.Router();
-const privateKeys = new Set(['cost','source','sourceId','sourceUrl','sourceCoverUrl','viocrImageId','categoryInferred','supplierId','origin','importInfo','imageData','publication']);
+const privateKeys = new Set(['cost','source','sourceUrl','sourceCoverUrl','viocrImageId','categoryInferred','supplierId','origin','importInfo','imageData','publication']);
 if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use('/api', api);
@@ -41,7 +42,15 @@ api.use((req, res, next) => {
   const send=res.json.bind(res);
   res.json=body=>{
     if(req.method!=='GET' && res.statusCode<400) void invalidate(/^\/api\/(admin|orders)(\/|$)/i.test(req.originalUrl));
-    if(!req.originalUrl.startsWith('/api/admin/'))body=JSON.parse(JSON.stringify(body,(k,v)=>privateKeys.has(k)?undefined:v));
+    if (!req.originalUrl.startsWith('/api/admin/')) {
+      body = JSON.parse(JSON.stringify(body, (key, value) => {
+        if (privateKeys.has(key)) return undefined;
+        if (value?.name && Object.hasOwn(value, 'listPrice') && Object.hasOwn(value, 'stock')) {
+          return { ...value, discountPercent: discountPercent(value.price, value.listPrice) };
+        }
+        return value;
+      }));
+    }
     return send(body);
   };
   next();
@@ -83,7 +92,14 @@ api.put('/privacy',async(req,res)=>{
 installAuth(api);
 installAccount(api, customer);
 installPublic(api,customer);
-api.get('/categories', async (_req, res) => res.json(await db.category.findMany({where:{visible:true,products:{some:{visible:true}}},orderBy:[{position:'asc'},{name:'asc'}]})));
+api.get('/categories', async (_req, res) => {
+  const categories = await db.category.findMany({
+    where:{visible:true,products:{some:{visible:true}}},
+    include:{_count:{select:{products:{where:{visible:true}}}}},
+    orderBy:[{position:'asc'},{name:'asc'}],
+  });
+  res.json(categories.map(({_count,...c})=>({...c,count:_count.products})));
+});
 api.get('/books/:id/cover', cover);
 api.get('/products', async (req, res) => {
   const result=await catalogPage(req.query);
@@ -94,7 +110,7 @@ api.get('/search', async (req, res) => {
   res.json(term ? { categories: [], books: await findBooks(term, '', 6) } : await discovery());
 });
 api.get('/products/:id', async (req, res) => {
-  const product = await db.product.findFirst({ where: { id: req.params.id, visible: true }, select:{...publicFields,publisher:{select:{name:true}},supplier:{select:{name:true}}} });
+  const product = await db.product.findFirst({ where: { id: req.params.id, visible: true }, select:publicFields });
   if (!product) fail(404, 'Không tìm thấy sách.');
   res.json(product);
 });
@@ -107,14 +123,15 @@ api.get('/bestsellers', async (req, res) => {
   const period = req.query.period || 'all';
   if (!['all','month'].includes(period)) fail(400, 'Kỳ xếp hạng không hợp lệ.');
   const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0,10);
-  const order = { status: 'completed' };
+  const order = { status: 'completed', payment: 'paid' };
   if (period === 'month') order.createdAt = dateRange(today.slice(0,7) + '-01', today);
   const sales = await db.orderItem.groupBy({
+    ...paging({...req.query,size:req.query.size || 20}),
     by: ['productId'], where: { order, product: { visible: true } }, _sum: { quantity: true },
     orderBy: [{ _sum: { quantity: 'desc' } }, { productId: 'asc' }],
   });
   const products = await db.product.findMany({
-    where: { visible: true, id: { in: sales.map(row => row.productId) } }, include: { category: true },
+    where: { visible: true, id: { in: sales.map(row => row.productId) } }, select: publicFields,
   });
   const books = new Map(products.map(book => [book.id, book]));
   res.json(sales.filter(row => books.has(row.productId)).map(row => ({ ...books.get(row.productId), sold: row._sum.quantity })));
@@ -160,10 +177,14 @@ api.post('/events/batch',async(req,res)=>{
   }
   res.json({rejected});
 });
+api.get('/favorite-ids', customer, async (req, res) => {
+  const rows = await db.favorite.findMany({ where: { userId:req.user.id,product:{visible:true} }, select:{productId:true} });
+  res.json(rows.map(r=>r.productId));
+});
 api.get('/favorites', customer, async (req, res) => {
   res.json(await db.product.findMany({
     where: { visible: true, favorites: { some: { userId: req.user.id } } },
-    include: { category: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }]
+    select: publicFields, orderBy: [{ name: 'asc' }, { id: 'asc' }]
   }));
 });
 api.get('/favorites/:id', customer, async (req, res) => {
@@ -270,7 +291,7 @@ api.post('/admin/recommendations/refit',async(req,res)=>{
   res.json(result);
 });
 installManagement(api);
-api.get('/admin/products',async(req,res)=>res.json(await db.product.findMany({include:{category:true},orderBy:{id:'asc'}})));
+api.get('/admin/products',async(req,res)=>res.json(await db.product.findMany({...paging(req.query),include:{category:true},orderBy:{id:'asc'}})));
 api.get('/admin/report', async (req, res) => {
   let at;
   try { at = dateRange(req.query.from, req.query.to); } catch (e) { fail(400, e.message); }

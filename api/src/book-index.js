@@ -21,9 +21,9 @@ export async function rebuild(publicOnly = false, key) {
       const books = await db.product.findMany({
         where: { ...realBooks, ...(publicOnly ? { visible: true } : {}) },
         orderBy: { id: 'asc' },
-        select: { id: true, name: true, description: true, author: true },
+        select: { id: true, name: true, description: true, author: true, category: {select:{name:true}}, price:true, visible:true, stock:true },
       });
-      return ai('catalog', { key, books }, 45000);
+      return ai('catalog', { key, books: books.map(b=>({...b,category:b.category.name})) }, 45000);
     };
     builds.set(
       key,

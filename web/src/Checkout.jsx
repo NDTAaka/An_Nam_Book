@@ -3,7 +3,7 @@ import { track } from './tracking.js';
 import React, { useEffect, useState } from 'react';
 import { AddressForm, DeliveryText, draftAddress, formattedAddress } from './AddressForm.jsx';
 import { availability, EmptyCart, Totals, Coupon, useCart } from './Cart.jsx';
-import { api, money, Result, useAction, useLoad } from './ui.jsx';
+import { api, fallbackCover, money, Result, useAction, useLoad } from './ui.jsx';
 
 function differences(previous, next) {
   const changes = [];
@@ -86,7 +86,7 @@ function CheckoutForm({ user, initialCart, addresses, directory, changed }) {
     </section>
     <aside className="order-summary checkout-summary"><h2>Đơn hàng của bạn</h2>
       <div className="checkout-lines" role="region" aria-label="Sách trong đơn" tabIndex={0}>
-        <ul className="list">{cart.items.map(i => <li key={i.productId}>{i.product.coverUrl&&<img className="receipt-cover" src={i.product.coverUrl} loading="lazy" alt=""/>}<strong>{i.product.name}</strong>
+        <ul className="list">{cart.items.map(i => <li key={i.productId}>{i.product.coverUrl&&<img className="receipt-cover" src={i.product.coverUrl} loading="lazy" alt={i.product.name} onError={fallbackCover}/>}<strong>{i.product.name}</strong>
           {i.product.visible&&<div>{i.quantity} × {money(i.product.price)} · {money(i.quantity*i.product.price)}</div>}
           {availability(i) && <p className="problem">{availability(i)}</p>}</li>)}</ul>
         {changes.length > 0 && <div className="problem" role="alert"><strong>Thay đổi cần xác nhận</strong>
