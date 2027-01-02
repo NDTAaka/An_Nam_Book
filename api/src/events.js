@@ -24,6 +24,10 @@ export function searchKeyword(input) {
 }
 
 export const subject = req => digest(req.user ? 'u:' + req.user.id : 'v:' + req.visitor);
+export const historyLimit = 20;
+export const viewOwner = req => req.user
+  ? { userId: req.user.id }
+  : { userId: null, anonymousId: subject(req) };
 export async function lifecycle(tx, order, type, key) {
   const original = await tx.event.findUnique({where:{orderId:order.id}});
   if (!original || !original.userId || !(await tx.user.findUnique({where:{id:original.userId}}))?.analytics) return;
@@ -76,6 +80,17 @@ export async function record(tx, req, data) {
   if(req.lastEventTime && +at<=req.lastEventTime)at.setTime(req.lastEventTime+1);
   req.lastEventTime=+at;
   await tx.event.create({ data: { ...data, userId, sessionId,anonymousId,at,source:data.source||'server' } });
+  if (anonymousId && data.type === 'view_product') {
+    // Keep aggregate counts, but unlink older titles from this guest's history.
+    await tx.$executeRaw`
+      UPDATE "Event" SET "anonymousId" = NULL
+      WHERE "userId" IS NULL AND "anonymousId" = ${anonymousId} AND type = 'view_product'
+        AND "productId" IN (
+          SELECT "productId" FROM "Event"
+          WHERE "userId" IS NULL AND "anonymousId" = ${anonymousId} AND type = 'view_product'
+          GROUP BY "productId" ORDER BY max(at) DESC, "productId" OFFSET ${historyLimit}
+        )`;
+  }
   if (userId && ['view_product', 'add_to_cart', 'purchase', 'click','favorite','remove_favorite','rate_product','remove_cart','update_cart_quantity'].includes(data.type)) await tx.user.update({ where: { id: userId },
     data: { revision: { increment: 1 } } });
   return true;

@@ -105,7 +105,7 @@ def suggest(data: dict):
     existing = set(history)
     combined = history + [tuple(e) for e in recent if tuple(e) not in existing]
     prepared = model.scores(combined, data["now"], data.get("excluded", []), recent)
-    return model.rank(prepared, data["mode"], data.get("blend"), explain=True)
+    return model.rank(prepared, data["mode"], data.get("blend"), limit=min(20, data.get("limit", 10)), explain=True)
 
 
 @app.post("/internal/benchmark")

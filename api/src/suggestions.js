@@ -1,7 +1,7 @@
 import {neighbors} from './book-index.js';
 import { db, cache } from '../prisma/store.js';
-import { subject } from './events.js';
-import { digest, fail } from './security.js';
+import { historyLimit, subject, viewOwner } from './events.js';
+import { digest, fail, number } from './security.js';
 import { versionKey, version as catalogVersion } from './operations.js';
 import { ai, restore, snapshot } from './research.js';
 
@@ -11,6 +11,26 @@ const fields = {
   id:true, sourceId:true, slug:true, name:true, author:true, publisher:{select:{name:true}},
   price:true, listPrice:true, coverUrl:true, categoryId:true, category:true, stock:true,
 };
+const published = { visible: true, publication: 'PUBLISHED', deletedAt: null };
+
+async function recentlyViewed(req) {
+  const page = req.user ? number(Number(req.query.page || 1), 1, 1000000, 'trang') : 1;
+  if (req.noTrack) return { items: [], disabled: true };
+  // Group before limiting. Purchases, cart membership and stock do not erase a visit.
+  const views = await db.event.groupBy({
+    by: ['productId'],
+    where: { ...viewOwner(req), type: 'view_product', product: published },
+    orderBy: [{ _max: { at: 'desc' } }, { productId: 'asc' }],
+    skip: (page - 1) * historyLimit,
+    take: historyLimit + 1,
+  });
+  const ids = views.slice(0, historyLimit).map(v => v.productId);
+  const books = ids.length ? await db.product.findMany({
+    where: { ...published, id: { in: ids } }, select: fields,
+  }) : [];
+  const byId = new Map(books.map(book => [book.id, book]));
+  return { items: ids.map(id => byId.get(id)).filter(Boolean), page, hasMore: !!req.user && views.length > historyLimit };
+}
 const building = new Map();
 const keyFor = (...args) => versionKey() + ':suggest:' + digest(JSON.stringify(args));
 async function cached(key) {
@@ -70,23 +90,25 @@ async function trending(days, stamp) {
   await put(key, ranks, 60);
   return ranks;
 }
-async function current(req, visitor, trained) {
+async function current(req, visitor, trained, liveProfile) {
   if (req.noTrack) return [];
   const from = Math.max(Date.now() - 30 * day, trained?.config.end || 0);
-  const where = req.user ? { userId: req.user.id } : { anonymousId: visitor };
   const filter = {
-    ...where,
-    at: { gte: new Date(from) },
+    ...viewOwner(req),
+    ...(!liveProfile && { at: { gte: new Date(from) } }),
     type: {
       in: ['view_product', 'favorite', 'remove_favorite', 'add_to_cart', 'remove_cart', 'rate_product'],
     },
   };
   const orderBy = [{ at: 'desc' }, { id: 'desc' }];
-  const latest = await db.event.findFirst({ where: filter, orderBy, select: { id: true } });
-  if (!latest) return [];
-  const key = keyFor('session', visitor, trained?.id, latest.id, req.user?.revision);
-  const old = await cached(key);
-  if (old) return old;
+  let key;
+  if (!liveProfile) {
+    const latest = await db.event.findFirst({ where: filter, orderBy, select: { id: true } });
+    if (!latest) return [];
+    key = keyFor('session', visitor, trained?.id, latest.id, req.user?.revision);
+    const old = await cached(key);
+    if (old) return old;
+  }
   const recent = await db.event.findMany({
     where: filter,
     orderBy,
@@ -94,10 +116,14 @@ async function current(req, visitor, trained) {
     take: 80,
   });
   const values = recent.map((e) => [e.productId, e.type, +e.at, e.metadata?.stars || 1]);
-  await put(key, values, 1800);
+  if (key) await put(key, values, 1800);
   return values;
 }
 export async function shelf(req, source, admin = false) {
+  if (source === 'recently-viewed') return recentlyViewed(req);
+  const liveProfile = source === 'personalized' && !admin;
+  const limit = liveProfile ? number(Number(req.query.size || 5), 1, 20, 'số sách') : 5;
+  const available = liveProfile ? { ...published, stock: { gt: 0 }, price: { gt: 0 } } : ready;
   const person = subject(req),
     now = new Date(),
     uid = req.user?.id;
@@ -129,16 +155,19 @@ export async function shelf(req, source, admin = false) {
   let mode = variant === 'A' ? experiment.baseline : 'hybrid';
   if (source === 'discover') mode = 'content';
   let recent = ['personalized', 'discover', 'cart'].includes(source)
-    ? await current(req, person, trained)
+    ? await current(req, person, trained, liveProfile)
     : [];
-  if (trained && !req.noTrack && ['personalized', 'discover', 'cart'].includes(source)) {
+  if ((liveProfile || trained) && !req.noTrack && ['personalized', 'discover', 'cart'].includes(source)) {
     const purchases = orders.filter(
-      (o) => o.order.status === 'completed' && +o.order.createdAt >= trained.config.end,
+      (o) => o.order.status === 'completed' && (liveProfile || +o.order.createdAt >= trained.config.end),
     );
     recent.push(...purchases.map((o) => [o.productId, 'purchase', +o.order.createdAt, 1]));
   }
   if (source === 'cart') recent = [...recent, ...cart.map((c) => [c.productId, 'add_to_cart', +now - 1, 1])];
-  let isolated = false, useIndex = false;
+  // Supply the current profile to the ranker so a snapshot cannot restore deleted views.
+  let isolated = liveProfile, useIndex = false;
+  const viewed = liveProfile ? new Set(recent.filter(([, type]) => type === 'view_product').map(([book]) => book)) : new Set();
+  if (liveProfile && !recent.length) mode = 'popular';
   if (source === 'similar' || source === 'author') {
     const book = await db.product.findFirst({ where: { id, visible: true } });
     if (!book) fail(404, 'Sách không tồn tại.');
@@ -159,6 +188,7 @@ export async function shelf(req, source, admin = false) {
   const key = keyFor(
     model,
     source,
+    ...(liveProfile ? [limit] : []),
     id,
     stamp,
     mode,
@@ -187,15 +217,6 @@ export async function shelf(req, source, admin = false) {
         degraded=true;
         algorithm='fallback';
       }
-    } else if (source === 'recently-viewed') {
-      if (!req.noTrack) {
-        const rows = await db.event.findMany({
-          where: { ...(uid ? { userId: uid } : { anonymousId: person }), type: 'view_product' },
-          orderBy: { at: 'desc' },
-          take: 60,
-        });
-        ranking = rows.map((r) => ({ id: r.productId, reason: 'Bạn đã xem gần đây' }));
-      }
     } else if (source === 'author') {
       const author = (await db.product.findUnique({ where: { id } })).author;
       ranking = (
@@ -222,11 +243,13 @@ export async function shelf(req, source, admin = false) {
             id: model,
             subject: person,
             mode,
+            limit: liveProfile ? Math.max(limit, 10) : 10,
             blend: trained?.config.blend,
             now: Date.now() + 1,
             recent,
             reset,
-            excluded: [...excluded],
+            // Use previously viewed books as signals, leaving the top slots for other titles.
+            excluded: [...excluded, ...viewed],
             isolated,
           },
           trained,
@@ -259,9 +282,9 @@ export async function shelf(req, source, admin = false) {
       if (!excluded.has(row.id) && !candidates.has(row.id)) candidates.set(row.id, row);
     }
     const ids = [...candidates.keys()];
-    for (let page = 0; page < ids.length && items.length < 5; page += 25) {
+    for (let page = 0; page < ids.length && items.length < limit; page += 25) {
       const batch = ids.slice(page, page + 25);
-      const products = await db.product.findMany({ where: { ...ready, id: { in: batch } }, select: fields });
+      const products = await db.product.findMany({ where: { ...available, id: { in: batch } }, select: fields });
       const live = new Map(products.map((p) => [p.id, p]));
       for (const book of batch) {
         excluded.add(book);
@@ -272,18 +295,21 @@ export async function shelf(req, source, admin = false) {
           reason: row.reason,
           ...(admin ? { score: row.score, components: row.components } : {}),
         });
-        if (items.length === 5) break;
+        if (items.length === limit) break;
       }
     }
   }
   await resolve(ranking);
-  if (fill && items.length < 5) await resolve(await trending(30, stamp));
-  if (fill && items.length < 5) {
+  const personalized = liveProfile && ranking.some(row =>
+    (row.components?.[0] > 0 || row.components?.[1] > 0) && items.some(item => item.id === row.id));
+  if (fill && items.length < limit && algorithm !== 'popular') await resolve(await trending(30, stamp));
+  if (fill && items.length < limit) {
     const other = await db.product.findMany({
-      where: { ...ready, id: { notIn: [...excluded, ...items.map((p) => p.id)] } },
+      where: { ...available, id: { notIn: [...excluded, ...items.map((p) => p.id)] } },
       select: fields,
-      orderBy: source === 'discover' ? { name:'desc' } : { name:'asc' },
-      take: 5 - items.length,
+      orderBy: liveProfile ? [{ featured: 'desc' }, { isNew: 'desc' }, { releasedAt: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }]
+        : source === 'discover' ? { name:'desc' } : { name:'asc' },
+      take: limit - items.length,
     });
     for (const p of other) items.push({ ...p, reason: 'Khám phá thêm trong kho sách' });
   }
@@ -303,6 +329,7 @@ export async function shelf(req, source, admin = false) {
       : null;
   return {
     items: items.map((item, i) => ({ ...item, position: i + 1 })),
+    ...(liveProfile && { personalized, basedOnViews: personalized && viewed.size > 0 }),
     recommendationId: batch?.id,
     algorithm,
     version,
@@ -311,6 +338,12 @@ export async function shelf(req, source, admin = false) {
   };
 }
 export function installShelves(api) {
+  api.delete(['/recommendations/recently-viewed', '/recommendations/recently-viewed/:bookId'], async (req, res) => {
+    const where = { ...viewOwner(req), type: 'view_product' };
+    if (req.params.bookId) where.productId = req.params.bookId;
+    await db.event.deleteMany({ where });
+    res.json({ ok: true });
+  });
   for (const source of [
     'personalized',
     'similar',

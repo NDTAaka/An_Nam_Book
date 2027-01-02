@@ -1,4 +1,5 @@
-import { track } from './tracking.js';
+import { flushViews, hasPendingViews, track } from './tracking.js';
+import BookCarousel, { CarouselSkeleton } from './BookCarousel.jsx';
 import { articleUrl, Shop, useStories } from './Reading.jsx';
 import { DrumFace } from './DongSon.jsx';
 import { FavoriteButton, Heart } from './Favorites.jsx';
@@ -37,9 +38,79 @@ function RecommendationShelf({ rec, limit }) {
     {r.items.slice(0,limit).map((book,i)=><Recommendation key={(r.recommendationId||r.version)+'-'+book.id} recommendationId={r.recommendationId} book={book} version={r.version} ranked position={i+1}/>)}
   </div> : <p>Chưa có sách phù hợp.</p>}</Result>;
 }
+const suggestionPath = '/recommendations/personalized?size=20';
+const historyPath = '/recommendations/recently-viewed';
+const suggestionTitle = data => data?.personalized ? 'Dành riêng cho bạn' : 'Có thể bạn sẽ thích';
+
+function useReaderShelf(path, revision) {
+  const [waiting, setWaiting] = useState(hasPendingViews);
+  useEffect(() => {
+    if (waiting) flushViews().then(() => setWaiting(false));
+  }, [waiting]);
+  return useLoad(waiting ? null : path, revision);
+}
+
+function ReaderCarousel({ history = false }) {
+  const { data, error } = useReaderShelf(history ? historyPath : suggestionPath);
+  if (error || (data && !data.items?.length)) return null;
+  if (!data) return <CarouselSkeleton/>;
+  if (history) return <BookCarousel title="Sách vừa xem" link="Xem lịch sử" href="/lich-su-xem">
+    {data.items.map(book => <Book key={book.id} book={book}/>)}
+  </BookCarousel>;
+  return <BookCarousel title={suggestionTitle(data)} link="Xem tất cả" href="/danh-muc-sach?goi-y=1"
+    description={data.basedOnViews && 'Gợi ý từ những cuốn sách bạn đã xem'}>
+    {data.items.map(book => <Recommendation key={book.id} book={{ ...book, reason: undefined }}
+      recommendationId={data.recommendationId} version={data.version} position={book.position}/>)}
+  </BookCarousel>;
+}
+
 export function Recommendations({ revision }) {
-  const rec = useLoad('/recommendations/personalized', revision);
-  return <><h1>Dành riêng cho bạn</h1><RecommendationShelf rec={rec}/></>;
+  const rec = useReaderShelf(suggestionPath, revision);
+  return <>{rec.data && <h1>{suggestionTitle(rec.data)}</h1>}<RecommendationShelf rec={rec}/></>;
+}
+
+export function ViewHistory({ page, onPrivacyChange }) {
+  const state = useReaderShelf(historyPath + '?page=' + page), action = useAction();
+  const [pendingPrivacy, setPendingPrivacy] = useState(null);
+  const pageLink = n => '/lich-su-xem?page=' + n;
+  function remove(id) {
+    if (!id && !window.confirm('Xóa toàn bộ lịch sử xem sách của bạn?')) return;
+    action.run(async () => {
+      await api(historyPath + (id ? '/' + encodeURIComponent(id) : ''), 'DELETE');
+      if (page > 1 && (!id || state.data.items.length === 1)) go(pageLink(id ? page - 1 : 1));
+      else state.retry();
+    });
+  }
+  return <>
+    <h1>Lịch sử xem sách</h1>
+    <Result state={state}>{({ items, hasMore, disabled }) => <>
+      <div className="section-heading">
+        <label className="check-line"><input type="checkbox" checked={pendingPrivacy ?? !disabled}
+          disabled={action.busy || !!navigator.globalPrivacyControl}
+          onChange={event => {
+            const enabled = event.target.checked;
+            setPendingPrivacy(enabled);
+            action.run(async () => {
+              await api('/privacy', 'PUT', { enabled });
+              onPrivacyChange();
+            }).finally(() => setPendingPrivacy(null));
+          }}/>Lưu lịch sử xem và cho phép phân tích hành vi để cá nhân hóa gợi ý</label>
+        {!!items.length && <button className="secondary" disabled={action.busy} onClick={() => remove()}>Xóa toàn bộ lịch sử</button>}
+      </div>
+      {items.length ? <div className="shelf">
+        {items.map(book => <div key={book.id}>
+          <Book book={book}/>
+          <button className="text-button" aria-label={'Xóa khỏi lịch sử ' + book.name}
+            disabled={action.busy} onClick={() => remove(book.id)}>Xóa khỏi lịch sử</button>
+        </div>)}
+      </div> : <p className="notice">{disabled ? 'Đã tắt lưu lịch sử xem.' : 'Chưa có sách vừa xem.'}</p>}
+      {(page > 1 || hasMore) && <nav className="shelf-pages" aria-label="Trang lịch sử">
+        {page > 1 && <a href={pageLink(page-1)}>← Trang trước</a>}
+        {hasMore && <a href={pageLink(page+1)}>Trang sau →</a>}
+      </nav>}
+    </>}</Result>
+    {action.message && <p role="alert">{action.message}</p>}
+  </>;
 }
 export function Picks({source,title,revision}){
  const [days,set]=useState(7);
@@ -76,6 +147,7 @@ export function Catalog() {
     {banners.map(b=><a className="wrap store-banner" key={b.id} href={b.link}><img src={b.image} alt={b.title}/><h2>{b.title}</h2><p>{b.description}</p></a>)}
     {books.data?.length>0&&<section className="wrap band"><SectionHeading title="Sách nổi bật" eyebrow={!books.data[0].featured?'Tiết kiệm nhiều nhất theo giá bìa':null}/><div className="shelf">
       {books.data.map(b=><Book key={b.id} book={b}/>)}</div></section>}
+    <ReaderCarousel/>
     <section className="categories band"><div className="wrap">
       <SectionHeading title="Khám phá thế giới sách"><small>Mỗi sở thích, một kệ sách riêng</small></SectionHeading>
       <Result state={topics} empty="Chưa có sách trong danh mục.">{rows => {
@@ -99,7 +171,6 @@ export function Catalog() {
       </SectionHeading>
       <div className="shelf">{deals.data.map(b=><Book key={b.id} book={b}/>)}</div>
     </section>}
-    <Picks source="personalized" title="Dành riêng cho bạn"/>
     <Picks source="trending" title="Sách đang thịnh hành"/>
     <section className="editorial band"><div className="wrap editorial-inner">
       <div className="editorial-print" aria-hidden="true"><span>Đọc chậm</span></div>
@@ -127,7 +198,7 @@ export function Catalog() {
       </article>)}</div>
     </div></section>
     <Picks source="discover" title="Có thể bạn sẽ thích"/>
-    <Picks source="recently-viewed" title="Sách vừa xem"/>
+    <ReaderCarousel history/>
     <section className="newsletter band"><div className="wrap">
       <div><h2>Một lá thư nhỏ, một thế giới mới</h2><p>Nhận gợi ý sách hay, chuyện đọc thú vị và ưu đãi dành riêng cho bạn.</p></div>
       <form onSubmit={e=>{e.preventDefault();const email=new FormData(e.currentTarget).get('email');

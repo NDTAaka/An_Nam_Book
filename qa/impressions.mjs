@@ -22,19 +22,23 @@ try {
   p.on('response', (r) => {
     if (r.url().startsWith(host + '/api/') && r.status() >= 400) errors.push(r.url());
   });
-  const data = p.waitForResponse((r) => r.url().endsWith('/recommendations/personalized'));
+  const data = p.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/recommendations/personalized'));
   await p.goto(host);
-  const { recommendationId } = await (await data).json();
+  const { recommendationId, personalized, items } = await (await data).json();
   assert(recommendationId);
+  assert.equal(personalized, false);
+  assert.equal(new Set(items.map(book => book.id)).size, items.length);
   const link = p
     .locator('section')
-    .filter({ has: p.getByRole('heading', { name: 'Dành riêng cho bạn', exact: true }) })
+    .filter({ has: p.locator('a[href="/danh-muc-sach?goi-y=1"]') })
+    .filter({ has: p.getByRole('heading', { name: 'Có thể bạn sẽ thích', exact: true }) })
     .locator('a[href^="/sach/"]')
     .first();
   await link.waitFor({ state: 'attached' });
   const shown = () => sent.filter((e) => e.type === 'impression' && e.recommendationId === recommendationId);
   await p.waitForLoadState('networkidle');
   assert.equal(shown().length, 0);
+  assert.equal(await p.locator('a[href="/lich-su-xem"]').count(), 0);
   await link.scrollIntoViewIfNeeded();
   await p.waitForLoadState('networkidle');
   await p.waitForTimeout(550);
@@ -61,6 +65,12 @@ try {
     1,
   );
   assert(sent.some((e) => e.type === 'view_product'));
+  const viewed = new URL(p.url()).pathname;
+  await p.locator('a.brand').click();
+  const history = p.locator('section:has(a[href="/lich-su-xem"])');
+  await history.locator('.book-card').first().waitFor();
+  assert.deepEqual(await history.locator('.book-card').evaluateAll(links => links.map(a => a.pathname)), [viewed]);
+  assert.equal(await history.locator('button[aria-label="Sách tiếp theo"]').count(), 0);
   assert.deepEqual(errors, []);
   assert.deepEqual(rejected, []);
   console.log('PASS thẻ ngoài màn hình, xem lại, nhấp và mở chi tiết');

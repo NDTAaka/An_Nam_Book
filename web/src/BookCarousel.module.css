@@ -1,0 +1,78 @@
+.section {
+  --columns: 4;
+  --space: 28px;
+  padding-block: 56px;
+}
+.section .heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 24px;
+}
+.heading a { white-space: nowrap }
+.heading a:hover { text-decoration: underline }
+.heading p { grid-column: 1 / -1; color: #67776f; font-size: 13px }
+.viewport { position: relative; display: flow-root }
+.section .track {
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  grid-auto-columns: calc((100% + var(--space)) / var(--columns) - var(--space));
+  column-gap: var(--space);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  /* Allow the existing action targets and focus outlines to extend past the card. */
+  padding: 7px;
+  margin: -7px;
+  scroll-padding-inline: 7px;
+  user-select: none;
+}
+.track::-webkit-scrollbar { display: none }
+.track:focus-visible { outline: 2px solid var(--gold) }
+.track > * { scroll-snap-align: start; min-width: 0 }
+.track[data-moving] { scroll-snap-type: none }
+.track[data-moving]:active, .track[data-moving]:active * { cursor: grabbing }
+.viewport button:is(.previous, .next) {
+  position: absolute;
+  top: var(--center);
+  transform: translateY(-50%);
+  width: 38px;
+  height: 38px;
+  min-height: 0;
+  padding: 0;
+  color: var(--ink);
+  background: #fffdf7;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  transition: background 150ms, border-color 150ms;
+  filter: none;
+}
+.viewport button:is(.previous, .next):hover { background: var(--paper); border-color: var(--gold) }
+.previous { left: -26px }
+.next { right: -26px }
+.placeholderTitle, .placeholder::after {
+  display: block;
+  content: '';
+  width: 65%;
+  height: 20px;
+  margin-block: 18px 80px;
+  background: var(--stage);
+}
+.placeholderTitle { width: min(240px, 70%); height: 36px; margin: 0 0 24px }
+.section:has(.placeholder) .track { overflow: hidden }
+@media (max-width: 1024px) {
+  .section { --columns: 3 }
+}
+@media (max-width: 680px) {
+  .section { --columns: 2; --space: 16px; padding-block: 36px }
+  .section .heading { column-gap: 8px; margin-bottom: 20px }
+  .viewport button:is(.previous, .next) { width: 36px; height: 36px }
+  .previous { left: -20px }
+  .next { right: -20px }
+}
+@media (max-width: 420px) {
+  .viewport button:is(.previous, .next) { width: 34px; height: 34px }
+  .previous::after, .next::after { content: ''; position: absolute; inset: -6px 0 }
+}

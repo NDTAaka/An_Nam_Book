@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Heart as CardHeart } from 'lucide-react';
 import { api, Book, BookActions, Result, useAction, useLoad } from './ui.jsx';
 
 export const favoritesUrl = '/tai-khoan?muc=yeu-thich';
@@ -11,18 +12,22 @@ export function Heart({ filled = false }) {
   </svg>;
 }
 
-export function FavoriteButton({ id, compact = false }) {
+export function FavoriteButton({ id, compact = false, name, onChange }) {
   const { marks, mark, saved } = React.useContext(BookActions);
   const action = useAction(), active = marks.has(id);
+  const label = active ? 'Bỏ yêu thích' : 'Yêu thích';
+  const tooltip = saved.error ? 'Thử lại' : label;
   return <span className="favorite-control"><button type="button" className="favorite"
-    aria-label={active ? 'Bỏ yêu thích' : 'Yêu thích'} aria-pressed={active}
+    title={compact ? tooltip : undefined} aria-label={compact ? tooltip+' '+name : label} aria-pressed={active}
     disabled={action.busy || (!saved.error && !saved.data)} onClick={() => {
       if (saved.error) return saved.retry();
       action.run(async () => {
         const result = await api(itemPath(id), active ? 'DELETE' : 'PUT');
         mark(id, result.favorite);
+        onChange?.(result.favorite);
       });
-    }}><Heart filled={active}/>{saved.error ? 'Thử lại' : !compact && 'Yêu thích'}</button>
+    }}>{compact ? <CardHeart size={20} strokeWidth={1.5} aria-hidden="true"/> :
+      <><Heart filled={active}/>{saved.error ? 'Thử lại' : 'Yêu thích'}</>}</button>
     {action.message && <small role="alert">{action.message}</small>}</span>;
 }
 
@@ -32,7 +37,7 @@ function deviceMarks() {
   return Object.keys(localStorage).filter(key => key.startsWith(legacyPrefix) && localStorage.getItem(key) === '1');
 }
 export function Favorites() {
-  const { mark, saved } = React.useContext(BookActions);
+  const { saved } = React.useContext(BookActions);
   const books = useLoad('/favorites'), action = useAction(), [legacy, setLegacy] = useState(deviceMarks);
   async function importMarks() {
     try {
@@ -48,10 +53,7 @@ export function Favorites() {
     {legacy.length > 0 && <button className="secondary" disabled={action.busy}
       onClick={() => action.run(importMarks)}>Nhập sách yêu thích từ trình duyệt này</button>}
     <Result state={books} empty={null}>{rows => rows.length ? <div className="shelf favorite-shelf">{rows.map(book =>
-      <div key={book.id}><Book book={book} showFavorite={false}/><button className="text-button favorite-remove" disabled={action.busy}
-        aria-label={'Bỏ yêu thích '+book.name} onClick={() => action.run(async () => {
-          await api(itemPath(book.id), 'DELETE'); mark(book.id,false); books.retry();
-        })}><Heart filled/> Bỏ yêu thích</button></div>)}</div> :
+      <div key={book.id}><Book book={book} onFavoriteChange={books.retry}/></div>)}</div> :
       <p className="notice">Bạn chưa có sách yêu thích <a href="/danh-muc-sach">Khám phá sách</a></p>}</Result>
     <p role="status">{action.message}</p></section>;
 }

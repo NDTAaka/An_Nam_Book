@@ -105,7 +105,8 @@ small { font-size: 12px }
 .printed-cover { display: block; padding: 0; object-fit: cover; border: none; outline: none }
 .rank { position: absolute; top: 12px; left: 12px; background: var(--ink); color: white; padding: 4px 9px; font-size: 11px }
 .category-label { font-size: 9px; letter-spacing: .5px }.book-title { font-size: 19px; line-height: 1.4 }.book-card .meta,.reason { font-size: 12px }
-.book-price { color: var(--ink); font-size: 14px }.reason { color: var(--muted) }
+.book-price { color: var(--ink); font-size: 16px; font-weight: 600; text-decoration: none; white-space: nowrap }
+.reason { color: var(--muted) }
 .editorial { background: var(--ink); color: var(--paper); padding-block: 40px }
 .editorial-inner { display: grid; grid-template-columns: 570fr 646fr; gap: 64px; align-items: center }
 .editorial h2 { font-size: 40px; line-height: 1.25; margin: 14px 0 }.editorial p:not(.eyebrow) { max-width: 630px; line-height: 1.75 }
@@ -223,9 +224,8 @@ blockquote { border-left: 1px solid var(--gold); margin: 0; padding-left: 28px; 
 .quantity .favorite { width: auto; margin-left: auto; font-size: 13px }
 .favorite-control { margin-left: auto; text-align: right }
 .favorite-control small { display: block; color: var(--muted) }
-.quantity .favorite,.favorite-remove,.account-sidebar a:has(.heart) { display: inline-flex; align-items: center; gap: 6px; text-decoration: none }
+.quantity .favorite,.account-sidebar a:has(.heart) { display: inline-flex; align-items: center; gap: 6px; text-decoration: none }
 .heart { flex: none }
-.favorite-remove { margin-top: 8px; min-height: 40px }
 .favorite-shelf { margin-top: 20px }
 .checkout-back { display: inline-block; margin-bottom: 8px }
 .checkout-back + h1 { margin-top: 0 }
@@ -368,17 +368,42 @@ body img.cover.printed-cover{object-fit:contain;background-color:#fcfbf7}
 .book-card .book-title{min-height:2.8em}
 .book-display img.printed-cover{width:83%;aspect-ratio:1}
 .gallery-stage img.printed-cover{aspect-ratio:1}
-.tile-tools{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px}
-.tile-tools button,.tile-tools a{font-size:13px;min-height:36px;padding:6px 12px}
-.tile-tools .favorite{background:transparent;color:var(--ink);border:1px solid var(--line);display:inline-grid;place-items:center;padding:7px}
-.tile-tools .favorite[aria-pressed=true]{color:#a7332e}
-.tile-tools .heart{width:18px;height:18px}
+.tile-tools { display: flex; align-items: center; justify-content: space-between; min-height: 36px; position: relative }
+.quick-view :is(.tile-tools, .tile-pricing) { max-width: 299px; margin-inline: auto }
+/* The 34px touch targets leave 14px between the two 20px icons. */
+.tile-actions { display: flex; align-items: center; margin-right: -7px }
+.tile-actions :is(button, a) {
+  display: grid; place-items: center; width: 34px; min-height: 36px; padding: 0;
+  color: var(--ink); background: none; border: 0; filter: none;
+  transition: color 180ms ease;
+}
+.tile-actions .favorite svg { fill: transparent; transition: fill 180ms ease }
+.tile-actions .favorite[aria-pressed=true] svg { fill: currentColor }
+.tile-actions small {
+  position: absolute; bottom: 100%; right: 0; max-width: 100%; padding: 3px 6px;
+  color: var(--ink); background: var(--paper); pointer-events: none;
+  animation: tile-feedback 180ms ease 3s forwards;
+}
+@keyframes tile-feedback { to { opacity: 0 } }
+@media (hover: hover) {
+  .tile-actions :is(button:enabled, a):hover { color: #51765c }
+}
+/* Keep the stock label in its existing row alongside the original price and discount. */
+.tile-pricing { display: flex; gap: 6px; align-items: center }
+.tile-pricing .price-line { min-height: 36px; width: 110px; gap: 4px; align-content: center }
+@container (width > 225px) {
+ .tile-tools:has(a.favorite) + .tile-pricing { gap: 0; padding-right: 34px }
+ .tile-tools:has(a.favorite) + .tile-pricing .tile-stock { margin-inline: auto }
+}
 .catalog-filters label.check-line{display:flex;align-items:center;gap:8px;min-height:46px}
 .catalog-filters input[type=checkbox]{width:18px;height:18px}
 .categories .text-button{margin-top:20px}
 @media(max-width:680px){
- .tile-tools button{padding:5px;font-size:12px}
- .book-card .price-line{min-height:48px;gap:4px 7px;align-content:start}
+ .tile-tools { min-height: 48px; margin: 5px 0 10px }
+ .tile-actions :is(button, a) { min-height: 44px }
+ @container (width > 225px) {
+   .tile-pricing .price-line { width: 89px; flex-wrap: nowrap; white-space: nowrap; translate: 0 -20px }
+ }
  .section-heading:has(select){flex-wrap:wrap}
  .section-heading select{max-width:100%}
  .catalog-filters label.check-line{grid-column:1/-1}
@@ -387,7 +412,42 @@ body img.cover.printed-cover{object-fit:contain;background-color:#fcfbf7}
 .tile-stock{font-size:12px;color:var(--muted);white-space:nowrap}
 .book-tile{container-type:inline-size}
 @container(max-width:225px){
- .tile-tools{flex-wrap:wrap}
- .tile-stock{order:3;width:100%}
- .book-card .price-line{min-height:48px;align-content:start}
+ .tile-tools { min-height: 48px; margin: 5px 0 0 }
+ .tile-pricing { flex-wrap: wrap; min-height: 70px; align-content: space-between }
+ .tile-pricing .price-line, .tile-stock { width: 100%; min-width: 0 }
+ .tile-pricing .price-line { align-content: start }
+}
+@container (max-width: 155px) {
+ .tile-tools .book-price { font-size: 15px }
+ .tile-actions { margin-inline: -6px }
+ .tile-actions :is(button, a) { width: 32px }
+}
+/* Retain the space previously occupied by wrapped controls at tablet widths. */
+@media (min-width: 681px) {
+ @container (max-width: 178px) {
+   .tile-tools:has(+ .tile-pricing del) { min-height: 51px }
+ }
+ @container (max-width: 149px) {
+   .shelf:not(.favorite-shelf) .tile-pricing, .sales-list .tile-pricing { min-height: 112px }
+ }
+ @container (width < 110px) {
+   .favorite-shelf .tile-pricing { min-height: 87px }
+   .favorite-shelf .tile-pricing:has(del) { min-height: 115px }
+ }
+}
+/* Very narrow account shelves still have four columns at tablet widths. */
+@container (width < 130px) {
+ .tile-tools { margin-inline: -6px -10px }
+ .tile-tools .book-price { min-width: 0; font-weight: 500; transform-origin: left }
+ .tile-actions :is(button, a) { width: 30px }
+ .tile-actions svg { width: 18px; height: 18px }
+}
+@container (width < 118px) {
+ .tile-tools .book-price { transform: scaleX(.82) }
+}
+@container (width < 103px) {
+ .tile-tools .book-price { transform: scaleX(.67) }
+}
+@container (width < 91px) {
+ .tile-tools .book-price { transform: scaleX(.56) }
 }

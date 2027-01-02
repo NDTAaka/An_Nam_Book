@@ -1,7 +1,7 @@
 import { configure, track } from './tracking.js';
 import React, { useEffect, useState } from 'react';
 import { api, BookActions, go, Result, useAction, useLoad } from './ui.jsx';
-import { Catalog, Detail, FeaturedDetail, Recommendations } from './Store.jsx';
+import { Catalog, Detail, FeaturedDetail, Recommendations, ViewHistory } from './Store.jsx';
 import { About, Journal, Shop } from './Reading.jsx';
 import { Bestsellers, BookListing } from './Shelves.jsx';
 import { currentPath, followLink } from './router.js';
@@ -38,6 +38,20 @@ export default function App() {
   const [path, setPath] = useState(currentPath);
   const [revision, change] = useState(0), session = useLoad('/session'), action = useAction();
   const user = session.data?.user;
+  const lastOwner = React.useRef();
+  useEffect(() => {
+    if (!session.data || !window.BroadcastChannel) return;
+    // A login or logout in another tab changes the cookies used by this tab too.
+    const channel = new BroadcastChannel('an-nam-session');
+    channel.onmessage = () => {
+      lastOwner.current = undefined;
+      session.retry();
+    };
+    const owner = user?.id ?? null;
+    if (lastOwner.current !== undefined && lastOwner.current !== owner) channel.postMessage('changed');
+    lastOwner.current = owner;
+    return () => channel.close();
+  }, [session.data]);
   const shop=useLoad('/shop');
   const saved=useLoad(user?'/favorite-ids':null,user?.id);
   const [marks,setMarks]=useState(new Set());
@@ -101,6 +115,7 @@ export default function App() {
   else if (page === 'tin-sach') content = <Result state={shop}>{()=><Journal slug={id}/>}</Result>;
   else if (page === 'sach-noi-bat' && id) content = <FeaturedDetail slug={id} user={user} onChange={changed}/>;
   else if (page === 'sach-ban-chay') content = <Bestsellers params={params}/>;
+  else if (page === 'lich-su-xem') content = <ViewHistory key={user?.id} page={Math.max(1, parseInt(params.get('page'), 10) || 1)} onPrivacyChange={session.retry}/>;
   else if (page === 'danh-muc-sach' && params.get('goi-y')==='1') content = <Recommendations revision={revision}/>;
   else if (page === 'danh-muc-sach' || page === 'sach-moi') content = <BookListing recent={page==='sach-moi'} params={params}/>;
   else if (page === 'sach' && id) content = <Detail key={id} id={id} user={user} onChange={changed}/>;

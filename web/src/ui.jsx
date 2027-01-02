@@ -1,5 +1,6 @@
 import { go } from './router.js';
-import { Heart, FavoriteButton } from './Favorites.jsx';
+import { createLucideIcon, Heart } from 'lucide-react';
+import { FavoriteButton } from './Favorites.jsx';
 import { track } from './tracking.js';
 import React, { useEffect, useRef, useState } from 'react';
 const vnd = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
@@ -79,20 +80,32 @@ export function Cover({ book }) {
 export function recordSearchClick(productId) {
   track('search_click',{productId});
 }
+function Discount({ book }) {
+  return <>
+    {book.listPrice > book.price && <del>{money(book.listPrice)}</del>}
+    {book.discountPercent > 0 && <small>−{book.discountPercent}%</small>}
+  </>;
+}
 export function Price({ book, detail = false }) {
   if (!(book.price > 0)) return <span>Chưa có giá bán</span>;
   return <span className="price-line">
     <strong className={detail ? 'detail-price' : 'book-price'}>{money(book.price)}</strong>
-    {book.listPrice > book.price && <del>{money(book.listPrice)}</del>}
-    {book.discountPercent > 0 && <small>−{book.discountPercent}%</small>}
+    <Discount book={book}/>
   </span>;
 }
 
+const ShoppingBagPlus = createLucideIcon('ShoppingBagPlus', [
+  ['path', { d: 'M8 9V6a4 4 0 0 1 8 0v3', key: 'handle' }],
+  ['path', { d: 'M4.2 7h15.6L21 19.7a2.1 2.1 0 0 1-2.1 2.3H5.1A2.1 2.1 0 0 1 3 19.7Z', key: 'bag' }],
+  ['path', { d: 'M9 14.5h6m-3-3v6', key: 'plus' }],
+]);
+
 export const BookActions = React.createContext({});
-export function Book({ book, onClick, rank, showFavorite = true }) {
+export function Book({ book, onClick, rank, onFavoriteChange }) {
   const { user, changed } = React.useContext(BookActions);
   const action = useAction(), request = useRef();
-  const login = '/dang-nhap?' + new URLSearchParams({next:'/sach/'+book.id});
+  const login = '/dang-nhap?' + new URLSearchParams({next:location.pathname+location.search});
+  const cartLabel = book.stock ? 'Thêm vào giỏ hàng' : 'Hết hàng';
   const add = () => action.run(async () => {
     if (!user) return go(login);
     request.current ??= crypto.randomUUID();
@@ -102,23 +115,31 @@ export function Book({ book, onClick, rank, showFavorite = true }) {
     changed();
     return 'Đã thêm vào giỏ.';
   });
-  return <div className="book-tile"><a className="book-card" href={'/sach/'+encodeURIComponent(book.id)} onClick={onClick}
-    onAuxClick={event => { if (event.button === 1) onClick?.(event); }}>
+  const link = { href: '/sach/'+encodeURIComponent(book.id), onClick,
+    onAuxClick: event => { if (event.button === 1) onClick?.(event); } };
+  return <div className="book-tile"><a className="book-card" {...link}>
     <div className="book-display"><Cover book={book}/>{rank && <span className="rank">{String(rank).padStart(2,'0')}</span>}</div>
     <small className="category-label">{book.category?.name || book.categoryId}</small>
     <strong className="book-title">{book.name}</strong><span className="meta">{book.author}</span>
-    <Price book={book}/>
   </a>
     <div className="tile-tools">
-      <button type="button" disabled={action.busy || !book.stock || !(book.price > 0)} onClick={add}
-        aria-label={(book.stock ? 'Thêm vào giỏ ' : 'Hết hàng ') + book.name}>
-        {book.stock ? 'Thêm vào giỏ' : 'Hết hàng'}
-      </button>
-      {book.stock > 0 && <small className="tile-stock">Còn {book.stock}</small>}
-      {showFavorite && (user ? <FavoriteButton id={book.id} compact/> :
-        <a className="favorite" aria-label={'Yêu thích '+book.name} href={login}><Heart/></a>)}
+      <a className="book-price" {...link} tabIndex={-1}>{book.price > 0 ? money(book.price) : 'Chưa có giá bán'}</a>
+      <div className="tile-actions">
+        {user ? <FavoriteButton id={book.id} compact name={book.name} onChange={onFavoriteChange}/> :
+          <a className="favorite" title="Yêu thích" aria-label={'Yêu thích '+book.name} href={login}>
+            <Heart size={20} strokeWidth={1.5} aria-hidden="true"/>
+          </a>}
+        <button type="button" disabled={action.busy || !book.stock || !(book.price > 0)} onClick={add}
+          title={cartLabel} aria-label={cartLabel+' '+book.name}>
+          <ShoppingBagPlus size={20} strokeWidth={1.5} aria-hidden="true"/>
+        </button>
+        {action.message && <small role="status">{action.message}</small>}
+      </div>
     </div>
-    {action.message && <small role="status">{action.message}</small>}
+    <div className="tile-pricing">
+      <span className="price-line">{book.price > 0 && <Discount book={book}/>}</span>
+      <small className="tile-stock">{book.stock > 0 ? 'Còn '+book.stock : 'Hết hàng'}</small>
+    </div>
     {book.reason && <small className="reason">{book.reason}</small>}
   </div>;
 }

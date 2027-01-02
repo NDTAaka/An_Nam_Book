@@ -1,6 +1,6 @@
 const queue = [];
 let timer,
-  sending = false,
+  sending,
   attempts = 0,
   enabled = false,
   identity;
@@ -36,11 +36,22 @@ export function track(type, data = {}) {
   if (queue.length > 200) queue.shift();
   if (!timer) timer = setTimeout(flush, 60);
 }
-export async function flush() {
+export const hasPendingViews = () => enabled && queue.some(e => e.type === 'view_product');
+// A reader can return home before the 60 ms batch (or an earlier batch) has finished.
+export async function flushViews() {
+  while (hasPendingViews()) {
+    await flush();
+    if (attempts) break;
+  }
+}
+export function flush() {
   clearTimeout(timer);
   timer = null;
-  if (sending || !queue.length || !enabled) return;
-  sending = true;
+  if (sending || !queue.length || !enabled) return sending;
+  sending = sendBatch();
+  return sending;
+}
+async function sendBatch() {
   const events = queue.slice(0, 20);
   try {
     const response = await fetch('/api/events/batch', {
@@ -62,7 +73,7 @@ export async function flush() {
   } catch {
     attempts++;
   } finally {
-    sending = false;
+    sending = null;
     if (queue.length) timer = setTimeout(flush, Math.min(30000, 100 * 2 ** attempts));
   }
 }
